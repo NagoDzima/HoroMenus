@@ -331,13 +331,15 @@ public final class ScreenHandler {
         lastFrameNanos = now;
         float t = 1f - (float) Math.exp(-dt * 16f);
 
-        WindowLayout.Frame base = WindowLayout.build(s, iw, ih);
+        // owo-lib screens lay out their own panel: we cannot move them, so the docks go around them instead
+        int[] fixed = latePaint(s) ? new int[] {left, top} : null;
+        WindowLayout.Frame base = WindowLayout.build(s, iw, ih, fixed);
         baseFrame = base;
         WindowLayout.Frame f = base;
         if (dragging) {
             // live preview: everything already moves to where it would be after dropping here
             if (dragTarget != null) {
-                WindowLayout.Frame preview = WindowLayout.preview(s, iw, ih, pressPin, dragTarget);
+                WindowLayout.Frame preview = WindowLayout.preview(s, iw, ih, pressPin, dragTarget, fixed);
                 targetOk = WindowLayout.landed(preview, pressPin, dragTarget);
                 if (targetOk) {
                     f = preview;
@@ -396,7 +398,7 @@ public final class ScreenHandler {
         }
 
         // put the real window where the layout wants it (done before render, so background and slots agree)
-        if (!recipeBookOpen(s)) {
+        if (!recipeBookOpen(s) && fixed == null) {
             int[] target = f.rects.get(f.activeKey);
             if (target != null) {
                 int[] p = pos(f.activeKey, target);
@@ -845,7 +847,7 @@ public final class ScreenHandler {
         // the open window: only its title bar is ours (to drag it), the rest is vanilla
         if (insideActive(s, mx, my)) {
             boolean onTitle = my < acc(s).holomenus$getTopPos() + TITLE_BAR && acc(s).holomenus$getHoveredSlot() == null;
-            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty()) {
+            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty() && !latePaint(s)) {
                 beginPress(Press.ACTIVE_TITLE, ClientPins.activePinId, mx, my);
                 event.setCanceled(true);
             }
@@ -944,6 +946,9 @@ public final class ScreenHandler {
         if (!dragging) {
             if (Math.abs(curX - pressX) + Math.abs(curY - pressY) < 5 || !ClientPins.PINS.containsKey(pressPin)) {
                 return;
+            }
+            if (pressPin == ClientPins.activePinId && latePaint(s)) {
+                return; // an owo-lib window cannot be moved, so it cannot be docked while it is open
             }
             dragging = true;
             if (pressPin == ClientPins.activePinId) {

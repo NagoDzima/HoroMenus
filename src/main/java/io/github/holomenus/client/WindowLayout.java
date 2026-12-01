@@ -97,17 +97,23 @@ final class WindowLayout {
     // ------------------------------------------------------------------ build
 
     /** The layout as it is. */
-    static Frame build(Screen screen, int activeW, int activeH) {
-        return build(screen, activeW, activeH, 0L, null, true);
+    static Frame build(Screen screen, int activeW, int activeH, @Nullable int[] fixedMain) {
+        return build(screen, activeW, activeH, 0L, null, true, fixedMain);
     }
 
     /** The layout if {@code pinId} were moved to {@code target} (live preview while dragging); nothing changes. */
-    static Frame preview(Screen screen, int activeW, int activeH, long pinId, Target target) {
-        return build(screen, activeW, activeH, pinId, target, false);
+    static Frame preview(Screen screen, int activeW, int activeH, long pinId, Target target,
+                         @Nullable int[] fixedMain) {
+        return build(screen, activeW, activeH, pinId, target, false, fixedMain);
     }
 
+    /**
+     * @param fixedMain where the open window must stay ({x, y}), for screens we cannot move (owo-lib: their
+     *                  panel is laid out by the library, only the slots would follow). The docks are then placed
+     *                  around it, and the open window itself is never shown in a dock. null: free layout.
+     */
     private static Frame build(Screen screen, int activeW, int activeH, long movePin, @Nullable Target move,
-                               boolean commit) {
+                               boolean commit, @Nullable int[] fixedMain) {
         Map<Long, PinnedWindow> pins = ClientPins.PINS;
         LEFT.removeIf(id -> !pins.containsKey(id));
         RIGHT.removeIf(id -> !pins.containsKey(id));
@@ -133,18 +139,33 @@ final class WindowLayout {
         boolean activeIsInventory = screen instanceof InventoryScreen;
         // the inventory never belongs to a pin, even if the server has not told us yet that the old one closed
         long activePin = activeIsInventory ? ActiveStatePayload.NO_PIN : ClientPins.activePinId;
+        if (fixedMain != null) { // an unmovable open window always stays the main one
+            left.remove(activePin);
+            right.remove(activePin);
+        }
 
         // What does not fit is shown as a tab this frame. A window being dragged in is the first to go
         // (so the preview says "no room" instead of pushing another window out); then the last window of
         // the taller column.
-        if (move != null && move.side() != null && !fits(screen, left, right, activePin, activeW, activeH)) {
+        if (move != null && move.side() != null && !fits(screen, left, right, activePin, activeW, activeH, fixedMain)) {
             left.remove(movePin);
             right.remove(movePin);
         }
-        for (int guard = 0; guard < 64 && !fits(screen, left, right, activePin, activeW, activeH); guard++) {
-            boolean fromRight = !right.isEmpty()
-                    && (left.isEmpty() || height(right, activePin, activeW, activeH)
-                            >= height(left, activePin, activeW, activeH));
+        for (int guard = 0; guard < 64 && !fits(screen, left, right, activePin, activeW, activeH, fixedMain); guard++) {
+            boolean fromRight;
+            if (fixedMain != null) { // around a fixed window each side must fit on its own
+                fromRight = !right.isEmpty() && !sideFits(screen, right, false, activePin, activeW, activeH, fixedMain);
+                if (!fromRight && left.isEmpty()) {
+                    fromRight = true;
+                }
+            } else {
+                fromRight = !right.isEmpty()
+                        && (left.isEmpty() || height(right, activePin, activeW, activeH)
+                                >= height(left, activePin, activeW, activeH));
+            }
+            if ((fromRight ? right : left).isEmpty()) {
+                break;
+            }
             List<Long> from = fromRight ? right : left;
             from.remove(from.size() - 1);
         }
@@ -203,8 +224,8 @@ final class WindowLayout {
         int total = mainW + (lw > 0 ? lw + GAP : 0) + (rw > 0 ? rw + GAP : 0);
         int x0 = (screen.width - total) / 2;
         int top = f.tabs.isEmpty() ? 2 : TAB_SPACE;
-        int mainX = x0 + (lw > 0 ? lw + GAP : 0);
-        int mainY = Math.max(top, (screen.height - mainH) / 2);
+        int mainX = fixedMain != null ? fixedMain[0] : x0 + (lw > 0 ? lw + GAP : 0);
+        int mainY = fixedMain != null ? fixedMain[1] : Math.max(top, (screen.height - mainH) / 2);
         f.mainRect = new int[] {mainX, mainY, mainW, mainH};
         f.rects.put(MAIN, f.mainRect);
         int centreY = mainY + mainH / 2;
@@ -294,11 +315,29 @@ final class WindowLayout {
         return ids.isEmpty() ? 0 : h + GAP * (ids.size() - 1);
     }
 
+    /** Around a fixed open window: does this column fit between it and the screen edge (keeping JEI / EMI room)? */
+    private static boolean sideFits(Screen screen, List<Long> ids, boolean leftSide, long activePin,
+                                    int activeW, int activeH, int[] fixedMain) {
+        if (ids.isEmpty()) {
+            return true;
+        }
+        int reserve = Config.CLIENT.reservedSideSpace.get();
+        int w = width(ids, activePin, activeW);
+        boolean wide = leftSide
+                ? fixedMain[0] - GAP - w >= reserve
+                : fixedMain[0] + activeW + GAP + w <= screen.width - reserve;
+        return wide && height(ids, activePin, activeW, activeH) <= screen.height - 4;
+    }
+
     /** Does it all fit, leaving reservedSideSpace on both sides for JEI / EMI when anything is docked? */
     private static boolean fits(Screen screen, List<Long> left, List<Long> right, long activePin,
-                                int activeW, int activeH) {
+                                int activeW, int activeH, @Nullable int[] fixedMain) {
         if (left.isEmpty() && right.isEmpty()) {
             return true;
+        }
+        if (fixedMain != null) {
+            return sideFits(screen, left, true, activePin, activeW, activeH, fixedMain)
+                    && sideFits(screen, right, false, activePin, activeW, activeH, fixedMain);
         }
         boolean activeDocked = activePin != ActiveStatePayload.NO_PIN
                 && (left.contains(activePin) || right.contains(activePin));
