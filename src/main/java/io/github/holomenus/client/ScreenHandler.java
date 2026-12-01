@@ -531,6 +531,8 @@ public final class ScreenHandler {
             g.pose().pushPose();
             g.pose().translate(0f, 0f, 200f);
             g.fill(x + 1, top + 1, x + w - 1, t.y() + WindowLayout.TAB_H, a | 0xFFD040);
+            g.pose().translate(0f, 0f, 10f);
+            HarvestArt.wheat(g, x + w - 10, top - 4, flash); // a little ear of wheat: "gathered from here"
             g.pose().popPose();
         }
     }
@@ -675,10 +677,12 @@ public final class ScreenHandler {
         g.fill(x + w - 2, y + 2, x + w - 1, y + h, dark);
         int ox = x + (pinned ? 1 : 0);
         int oy = y + (pinned ? 1 : 0);
-        g.fill(ox + 5, oy + 2, ox + 9, oy + 6, 0xFFC03030);
-        g.fill(ox + 6, oy + 3, ox + 7, oy + 4, 0xFFFF9090);
-        g.fill(ox + 4, oy + 6, ox + 10, oy + 7, 0xFF555555);
-        g.fill(ox + 6, oy + 7, ox + 8, oy + 11, 0xFF373737);
+        // an apple as the pin head: pressed in (and a bit darker) while pinned
+        if (pinned) {
+            g.setColor(0.85f, 0.85f, 0.85f, 1f);
+        }
+        HarvestArt.apple(g, ox + 2, oy + 2);
+        g.setColor(1f, 1f, 1f, 1f);
     }
 
     // ------------------------------------------------------------------ mouse

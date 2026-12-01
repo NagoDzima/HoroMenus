@@ -612,7 +612,7 @@ public final class MenuTracker {
             }
             if (sharePins) {
                 for (Pin pin : st.pins.values()) {
-                    if (shared.size() >= 8) {
+                    if (shared.size() >= 12) { // rows of 3: more than 12 would get too small to read
                         break;
                     }
                     if (!pin.pos.equals(st.activePos) && pin.last != null) {

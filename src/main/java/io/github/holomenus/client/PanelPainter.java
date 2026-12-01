@@ -74,6 +74,8 @@ final class PanelPainter {
 
             GuiGraphics g = new GuiGraphics(mc, mc.renderBuffers().bufferSource());
             draw(g, l, sheet.snapshot, mc.font);
+            // a faint ear of wheat in the title bar corner of every hologram, barely there
+            HarvestArt.wheat(g, l.width - HarvestArt.WHEAT_W - 4, 3, 0.35f);
             g.flush();
         } finally {
             modelView.popMatrix();

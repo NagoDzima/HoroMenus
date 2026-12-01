@@ -5,7 +5,9 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.holomenus.Config;
 import io.github.holomenus.HoloMenus;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -20,15 +22,20 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 
 /**
- * Draws another player's windows in the world: the open one in front of them, the pinned ones
- * continuing left and right along the same arc. More windows make the arc longer, and once it would
- * wrap further than {@code maxArcDegrees} the radius grows instead, so it never closes around the player.
+ * Draws another player's windows in the world as a curved wall around them: rows of at most three
+ * windows (the open one in the middle of the top row, pinned ones beside it, then further rows below).
+ * Beyond two rows every window shrinks so the wall keeps the height of two rows. If a row would wrap
+ * further than {@code maxArcDegrees} the radius grows instead, so it never closes around the player.
  * Front faces are see-through (opacity from the config); from behind you only see a faint grey plate.
  */
 @EventBusSubscriber(modid = HoloMenus.MODID, value = Dist.CLIENT)
 public final class HoloRenderer {
     private static final int SEGMENTS_PER_SHEET = 10;
     private static final int GAP_PIXELS = 8;
+    /** At most this many windows side by side; more go to the next row. */
+    private static final int PER_ROW = 3;
+    /** Rows shown at full size; with more rows every window shrinks so the stack keeps this height. */
+    private static final int MAX_ROWS = 2;
 
     private HoloRenderer() {}
 
@@ -58,34 +65,42 @@ public final class HoloRenderer {
         }
         float ease = 1f - (1f - a) * (1f - a) * (1f - a);
 
-        // display order (viewer's left -> right): ... 4 2 0 1 3 ...  (0 = the open window, in the middle)
-        Deque<Sheet> order = new ArrayDeque<>();
-        int n = 0;
+        // Rows of at most PER_ROW windows. The first row holds the open window in the middle with the first
+        // pinned ones beside it; further rows go below. Inside a row (viewer's left -> right): ... 2 0 1 ...
+        List<List<Sheet>> rows = new ArrayList<>();
         for (Sheet s : panel.sheets) {
             if (!s.ready()) {
                 continue;
             }
-            if (n == 0) {
-                order.add(s);
-            } else if (n % 2 == 1) {
-                order.addLast(s);
-            } else {
-                order.addFirst(s);
+            if (rows.isEmpty() || rows.get(rows.size() - 1).size() >= PER_ROW) {
+                rows.add(new ArrayList<>());
             }
-            n++;
+            rows.get(rows.size() - 1).add(s);
         }
-        if (order.isEmpty()) {
+        if (rows.isEmpty()) {
             return;
         }
 
-        float px = Config.CLIENT.blocksPerPixel.get().floatValue();
+        // Up to MAX_ROWS rows at full size; with more, everything shrinks so the whole stack keeps that height.
+        float scale = rows.size() <= MAX_ROWS ? 1f : (float) MAX_ROWS / rows.size();
+        float px = Config.CLIENT.blocksPerPixel.get().floatValue() * scale;
         float gap = GAP_PIXELS * px;
-        float total = gap * (order.size() - 1);
-        for (Sheet s : order) {
-            total += s.layout.width * px;
+
+        float widest = 0f;
+        float[] rowH = new float[rows.size()];
+        float stackH = gap * (rows.size() - 1);
+        for (int r = 0; r < rows.size(); r++) {
+            float w = gap * (rows.get(r).size() - 1);
+            for (Sheet s : rows.get(r)) {
+                w += s.layout.width * px;
+                rowH[r] = Math.max(rowH[r], s.layout.height * px);
+            }
+            widest = Math.max(widest, w);
+            stackH += rowH[r];
         }
+        // one radius for every row, so the rows line up like a curved wall; never wraps past maxArcDegrees
         float maxArc = (float) Math.toRadians(Config.CLIENT.maxArcDegrees.get());
-        float radius = Math.max(Config.CLIENT.radius.get().floatValue(), total / maxArc);
+        float radius = Math.max(Config.CLIENT.radius.get().floatValue(), widest / maxArc);
 
         // body yaw -> forward / right vectors (yaw 0 looks towards +Z); positive angle = player's right
         float yaw = Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
@@ -99,41 +114,62 @@ public final class HoloRenderer {
         PoseStack.Pose pose = event.getPoseStack().last();
         MultiBufferSource buffers = event.getMultiBufferSource();
 
-        // The viewer stands in front of the player, so the viewer's left is the player's right
-        // (largest angle). Walk from there towards the other end.
-        float cursor = total / (2f * radius);
-        for (Sheet s : order) {
-            Layout l = s.layout;
-            float arcW = l.width * px / radius;
-            float aLeft = cursor;
-            float aRight = cursor - arcW;
-            cursor = aRight - gap / radius;
+        float rowTop = centerY + stackH * ease / 2f;
+        for (int r = 0; r < rows.size(); r++) {
+            float rowCenter = rowTop - rowH[r] * ease / 2f;
+            rowTop -= (rowH[r] + gap) * ease;
 
-            float h = l.height * px * ease;
-            float y0 = centerY - h / 2f;
-            float y1 = centerY + h / 2f;
-
-            // back side: a faint grey plate, only visible from behind (faces inwards)
-            float bu = 4f / l.width;
-            float bv = 1f - 4f / l.height;
-            VertexConsumer back = buffers.getBuffer(RenderType.entityTranslucentCull(s.textureId));
-            for (int i = 0; i < SEGMENTS_PER_SHEET; i++) {
-                float a0 = Mth.lerp((float) i / SEGMENTS_PER_SHEET, aLeft, aRight);
-                float a1 = Mth.lerp((float) (i + 1) / SEGMENTS_PER_SHEET, aLeft, aRight);
-                strip(back, pose, fx, fz, rx, rz, radius - 0.01f, a1, a0, y0, y1,
-                        bu, bu, bv, bv, 0.35f, alpha * 0.7f, event.getPackedLight(), -1f);
+            Deque<Sheet> order = new ArrayDeque<>();
+            float total = gap * (rows.get(r).size() - 1);
+            int n = 0;
+            for (Sheet s : rows.get(r)) {
+                if (n == 0) {
+                    order.add(s);
+                } else if (n % 2 == 1) {
+                    order.addLast(s);
+                } else {
+                    order.addFirst(s);
+                }
+                n++;
+                total += s.layout.width * px;
             }
 
-            // the window itself, full-bright like a hologram, only visible from the front
-            VertexConsumer front = buffers.getBuffer(RenderType.entityTranslucentCull(s.textureId));
-            for (int i = 0; i < SEGMENTS_PER_SHEET; i++) {
-                float t0 = (float) i / SEGMENTS_PER_SHEET;
-                float t1 = (float) (i + 1) / SEGMENTS_PER_SHEET;
-                float a0 = Mth.lerp(t0, aLeft, aRight);
-                float a1 = Mth.lerp(t1, aLeft, aRight);
-                // framebuffer textures are stored bottom-up: v = 1 is the top of the GUI
-                strip(front, pose, fx, fz, rx, rz, radius, a0, a1, y0, y1,
-                        t0, t1, 0f, 1f, 1f, alpha, LightTexture.FULL_BRIGHT, 1f);
+            // The viewer stands in front of the player, so the viewer's left is the player's right
+            // (largest angle). Walk from there towards the other end.
+            float cursor = total / (2f * radius);
+            for (Sheet s : order) {
+                Layout l = s.layout;
+                float arcW = l.width * px / radius;
+                float aLeft = cursor;
+                float aRight = cursor - arcW;
+                cursor = aRight - gap / radius;
+
+                float h = l.height * px * ease;
+                float y0 = rowCenter - h / 2f;
+                float y1 = rowCenter + h / 2f;
+
+                // back side: a faint grey plate, only visible from behind (faces inwards)
+                float bu = 4f / l.width;
+                float bv = 1f - 4f / l.height;
+                VertexConsumer back = buffers.getBuffer(RenderType.entityTranslucentCull(s.textureId));
+                for (int i = 0; i < SEGMENTS_PER_SHEET; i++) {
+                    float a0 = Mth.lerp((float) i / SEGMENTS_PER_SHEET, aLeft, aRight);
+                    float a1 = Mth.lerp((float) (i + 1) / SEGMENTS_PER_SHEET, aLeft, aRight);
+                    strip(back, pose, fx, fz, rx, rz, radius - 0.01f, a1, a0, y0, y1,
+                            bu, bu, bv, bv, 0.35f, alpha * 0.7f, event.getPackedLight(), -1f);
+                }
+
+                // the window itself, full-bright like a hologram, only visible from the front
+                VertexConsumer front = buffers.getBuffer(RenderType.entityTranslucentCull(s.textureId));
+                for (int i = 0; i < SEGMENTS_PER_SHEET; i++) {
+                    float t0 = (float) i / SEGMENTS_PER_SHEET;
+                    float t1 = (float) (i + 1) / SEGMENTS_PER_SHEET;
+                    float a0 = Mth.lerp(t0, aLeft, aRight);
+                    float a1 = Mth.lerp(t1, aLeft, aRight);
+                    // framebuffer textures are stored bottom-up: v = 1 is the top of the GUI
+                    strip(front, pose, fx, fz, rx, rz, radius, a0, a1, y0, y1,
+                            t0, t1, 0f, 1f, 1f, alpha, LightTexture.FULL_BRIGHT, 1f);
+                }
             }
         }
     }

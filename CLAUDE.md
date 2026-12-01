@@ -27,7 +27,7 @@
 ## Збірка
 - Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
   `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=holomenus`,
-  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.7.1`, `mod_group_id=io.github.holomenus`.
+  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.7.2`, `mod_group_id=io.github.holomenus`.
 - `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
   залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
   `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
@@ -145,4 +145,13 @@
   - `expectedPin` занадто широкий; стиснення трафіку снапшотів (без слотів інвентаря в пінах);
   - UX: показ ліміту шпильок і попередження про дальність на клієнті (потрібен maxPins/pinRange у пакеті),
     курсор-рука, одноразові підказки, «взято N × предмет» після JEI/EMI.
+
+## Стан на 0.7.2 (2026-12-01)
+- Голограма (`HoloRenderer`): ряди по `PER_ROW`=3 вікна, `MAX_ROWS`=2 у повному розмірі, далі масштаб
+  `2/rows`; спільний радіус за найширшим рядом. Сервер ділиться до 12 вікнами (кодек `MenuViewPayload` — max 16).
+- Тема «Вовчиця й прянощі» — лише ненав'язливі мотиви (без самого персонажа): `client/HarvestArt`
+  (`textures/gui/apple_pin.png` на шпильці, `wheat_ear.png` на спалаху pull і в куті голограм),
+  логотип `holomenus_logo.png` (logoFile у mods.toml). Арт — проєкт Pixelwright «Holo Menus - harvest theme»
+  (prj_d3172e8a2a8c0dac), фінальний логотип — спрайт `logo_profile`.
+- 0.7.2 у грі ще НЕ перевірена.
 

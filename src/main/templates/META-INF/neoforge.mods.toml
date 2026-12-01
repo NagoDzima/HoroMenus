@@ -7,7 +7,9 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 authors="Dmytro"
-description='''Other players see a curved live copy of the GUI you have open.'''
+logoFile="holomenus_logo.png"
+description='''Other players see a curved live copy of the GUI you have open.
+Pin your chests and furnaces as tabs and keep your harvest within paw's reach.'''
 
 [[mixins]]
 config="${mod_id}.mixins.json"
