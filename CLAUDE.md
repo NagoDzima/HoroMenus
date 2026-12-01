@@ -1,0 +1,148 @@
+# Holo Menus — передача контексту з чату claude.ai у Claude Code
+
+Мод для NeoForge 1.21.1, який Дмитро пише для своєї збірки **OriTech Academy** (Prism Launcher). Він
+грає по LAN із другом **Vl_D**: Дмитро хостить, у друга піратський лаунчер, LAN відкривається через
+`mcwifipnp`. Відповідай українською. Код і коментарі в коді англійською.
+
+## Що робить мод (мета)
+1. **Голограми.** Інші гравці бачать GUI, які в тебе відкриті (скриня, пічка, машина, за бажанням
+   інвентар E), як напівпрозорі вигнуті панелі в стилі ванілі на широкій дузі навколо гравця. Видно
+   всі вікна: активне й закріплені, маленькі й напівпрозорі. Твій власний екран лишається ванільним,
+   тому JEI, EMI, Mouse Tweaks і сортування працюють.
+2. **Закріплення вікон блоків.** Кнопка-шпилька над правим верхнім кутом вікна. Закріплені вікна стають
+   вкладками над головним вікном, як у креативі (іконка = блок). Порядок стабільний: інвентар → закріплені
+   в порядку закріплення → тимчасова вкладка відкритого, але не закріпленого блока. Клік по вкладці
+   перемикає вікно: сервер перевідкриває блок. Відкріпити можна лише шпилькою або «x»
+   (ПКМ по вкладці не відкріплює).
+3. **Snap як у Windows.** Вкладку можна перетягнути в зону зліва, справа чи знизу. Під час перетягування
+   видно живий попередній перегляд перестановки, усе анімовано (lerp). Кількість вікон обмежена розміром
+   екрана із запасом `reservedSideSpace` (80 px GUI) з кожного боку для JEI/EMI. Вікна передають JEI та
+   EMI зони, які ті мають оминати.
+4. **Пряме перенесення предметів** між відкритим вікном і закріпленими сховищами без перемикання
+   (ЛКМ/ПКМ/Shift). Правило кліку: переносити лише якщо `slot.transferable && (є щось на курсорі || слот
+   не порожній)`, інакше активувати те вікно. Відпускання кнопки над нашим UI ніколи не викидає предмет.
+5. **v0.7.0 (найсвіжіше, ще НЕ тестувалося в грі):** заповнення рецепта в JEI/EMI добирає відсутні
+   інгредієнти із закріплених скринь.
+
+## Збірка
+- Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
+  `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=holomenus`,
+  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.7.1`, `mod_group_id=io.github.holomenus`.
+- `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
+  залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
+  `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
+- JDK 21 (Temurin, з `JAVA_HOME`). Збирати командою `gradlew.bat clean build`. Jar з'являється в
+  `build/libs`.
+- `templates/META-INF/neoforge.mods.toml` використовує лише ключі, які є в шаблоні (`mod_authors` там
+  немає, через нього раніше падала збірка). Діапазон NeoForge: `[21.1.0,)`.
+- Після збірки треба видалити приклад `com/example` з MDK, інакше ExampleMod потрапить у jar і гра впаде.
+- **Кожна зміна протоколу:** підняти рядок `event.registrar("7")` у `Network.java` і `mod_version`.
+  У хоста й друга має бути той самий jar і лише один файл holomenus у `mods`, інакше друга відкидає
+  з помилкою «channel holomenus:... missing».
+
+## Середовище користувача
+- Збірка: `D:\PrismLauncher\instances\OriTech Academy\minecraft\mods`. Там є jei 19.27.0.340,
+  emi 1.1.22, oritech 1.0.0-rc2, ironchest, ftb-library/quests/teams, forgified-fabric-api, sodium, iris,
+  modernfix, ImmediatelyFast, entityculling, MouseTweaks, clientsort, owo-lib, architectury, ferritecore.
+  Також стоять `holomenus-0.6.0.jar` і зайвий `AtlasMapExtended-...jar.duplicate` (дубль, його варто
+  прибрати).
+- Ноутбук з RTX 3050 Ti.
+- У друга були дубльовані jar-файли architectury.
+
+## Архітектура (`src/main/java/io/github/holomenus`)
+- `HoloMenus` реєструє мережу та конфіги (клієнтський і серверний). `HoloMenusClient` додає
+  ConfigurationScreen.
+- `Config`: Client — `enabled`, `arcRadius` 1.25, `maxArcDegrees` 100, `panelScale` 1/220,
+  `panelHeight` 0.62, `panelOpacity` 0.55, `maxDistance` 32, `windows.reservedSideSpace` 80,
+  `windows.pullIngredients` true. Server — `shareContainers`, `shareInventoryScreen` false,
+  `hidePlayerInventorySlots` false, `sharePinnedWindows`, `updateInterval` 2, `pins.maxPins` 6,
+  `pins.pinRange` 16, `pins.allowIngredientPull` true.
+- **network/** (усі пакети через `StreamCodec.composite`, максимум 6 полів):
+  - `SlotView(index,x,y,playerInv,transferable,stack)`
+  - `MenuSnapshot(type,title,slots,burn,lit)`
+  - `MenuViewPayload(entityId,open,snapshots)` — голограми
+  - `PinViewPayload(pinId,open,snapshot)`
+  - `ActiveStatePayload(pinnable,pinned,pinId,containerId)`, `NO_PIN=Long.MIN_VALUE`
+  - `PinActionPayload`: `TOGGLE_ACTIVE`=0, `ACTIVATE`=1, `UNPIN`=2
+  - `PinSlotPayload(pinId,slot,button,shift)`
+  - `InventoryOpenPayload`
+  - `PullRequestPayload(token,sets,List<List<ItemStack>>)`, `PullDonePayload(token,pins)`
+- **server/MenuTracker** — уся серверна логіка.
+  - Справжнє меню в гравця завжди лише одне. Закріплені вікна зберігають старі об'єкти меню, чиї слоти
+    вказують на контейнери BlockEntity.
+  - Активація: `blockState.useItemOn(EMPTY)` / `useWithoutItem`.
+  - Міксин `ServerPlayerMixin` перехоплює `openMenu` (назва та блок). `RightClickBlock` запам'ятовує pos.
+  - `update()` виявляє нове меню, оновлює закріплені вікна, будує список голограм і надсилає ActiveState.
+  - `pinValid`: чанк завантажений, блок той самий, BlockEntity не видалено, відстань ≤ `pinRange`.
+    Власна перевірка замість ванільного `stillValid`, який розриває зв'язок уже за ~8 блоків.
+  - `isStoredInBlock`: контейнер є BlockEntity або CompoundContainer, але не Inventory.
+  - `onPinSlot`: захист від флуду (8 кліків за тік).
+  - `onPull`: рахує спершу інвентар і вхідні слоти відкритого вікна, потім добирає дефіцит із закріплених
+    вікон у порядку закріплення, лише зі слотів `isPullSource` (без пічок, палива, виходів, варильних
+    стійок), і завжди надсилає `PullDone`.
+- **mixin/**
+  - `AbstractContainerScreenMixin` малює наші вікна й невибрані вкладки до `renderBg`, а вибрану вкладку
+    після. На час `renderBg` підставляє ширину й висоту екрана, бо CraftingScreen центрується за висотою.
+  - `AbstractContainerScreenAccessor`: `leftPos`/`topPos`, `imageWidth`/`imageHeight`, `hoveredSlot`.
+  - `MouseHandlerAccessor`.
+  - Refmap не використовується (mojmap під час виконання).
+- **client/**
+  - `ScreenHandler` (~830 рядків): розкладка, анімація, малювання вкладок і вікон, шпилька, зони
+    перетягування, підказки, миша, `exclusionAreas()`, золоте підсвічування `ClientPull.flash`.
+  - `WindowLayout`: сітка, `MAIN`(0,0), `CELLS`, `fits`/`simulate`/`zones`, `TAB_W`=24, `TAB_H`=20,
+    `TAB_STEP`=26.
+  - `ClientPins`: стан закріплених вікон, `INVENTORY`=`Long.MIN_VALUE+1` як псевдовікно, `expectedPin`,
+    `refresh()` за `containerId`.
+  - `ClientPull`: `canCover`, `request`, `handleDone`, `flash`. Ідентифікує вікно через
+    `player.containerMenu`, бо зверху може бути екран рецептів.
+  - `PinnedWindow`, `Layout` (ванільні текстури або процедурна рамка), `PanelPainter`.
+  - Голограми: `Sheet`/`Panel`/`PanelTexture` (FBO на кожне вікно) і `HoloRenderer`. Малюється в
+    `RenderPlayerEvent.Post` на вигнутій смузі `entityTranslucentCull`, задня пластина з оберненим
+    порядком обходу вершин.
+  - `ClientEvents`.
+- **compat/**
+  - `HoloJeiPlugin`: зони виключення та обгортки `PullingTransferHandler` для верстака й трьох пічок.
+    Через `Table.put` останній зареєстрований перемагає, а ванільний плагін JEI вантажиться першим.
+  - `HoloEmiPlugin`: зони виключення.
+  - `EmiPull.install()`: через рефлексію обгортає `StandardRecipeHandler` у
+    `EmiRecipeFiller.handlers` у `PullingEmiHandler`. Викликається на `ScreenEvent.Init.Post`.
+
+## Історія важливих виправлень (не повторювати старих помилок)
+- Подія `BackgroundRendered` не спрацьовувала, а невидимі вікна в (0,0) з'їдали кліки й ламали ліву
+  панель FTB. Тепер усе малюється міксином, а hit-test іде лише по намальованих прямокутниках.
+- Інвентар зникав під час перемикання через гонку ActiveState. Виправлено зіставленням `containerId` і
+  `expectedPin`.
+- Предмети викидалися, коли їх брали із закріпленої скрині. Тепер відпускання скасовується після нашого
+  натискання.
+- Пічку не можна було відкрити з інвентаря. Виправлено правилом кліку з прапорцем `transferable`.
+- Вкладки перескакували. Тепер порядок стабільний.
+- Голограма показувала неправильну кількість вікон, коли першою відкривали скриню (`sentOnce` / повний
+  стан).
+
+## Наступні кроки
+1. Зібрати 0.7.0 і перевірити в грі: закріпити скриню з дошками, відкрити верстак із порожнім
+   інвентарем, натиснути заповнення в EMI (рецепт із дошками). Дошки мають з'явитися в сітці, а вкладка
+   скрині — блимнути золотим. Повторити те саме з Shift (максимум).
+2. Перевірити сумісність версій JEI API: проєкт компілюється проти 19.21, у грі стоїть 19.27.
+3. Відомі обмеження:
+   - для модових машин (Oritech, SlotItemHandler) немає прямого перенесення;
+   - немає подвійного кліку й розтягування стака по слотах;
+   - анімованих шкал модових GUI немає;
+   - свою голограму в F5 не видно;
+   - з Iris можливі відмінності у вигляді панелей.
+
+## Стан на 0.7.1 (2026-12-01)
+- Репозиторій: https://github.com/NagoDzima/HoroMenus (приватний, гілка `main`).
+- 0.7.1 зібрано, але в грі ще НЕ перевірено. Протокол не змінювався (`registrar("7")`).
+- Новий міксин `ClickedOutsideMixin` (hasClickedOutside у AbstractContainerScreen, InventoryScreen, CraftingScreen,
+  AbstractFurnaceScreen, LoomScreen) замість скасування відпускання миші.
+- Відкладено з рев'ю агентів (наступні версії):
+  - тримати меню живим для активації на 8–16 блоків (зараз сервер відмовляє з повідомленням);
+  - `containerId` у `PinSlotPayload` (зміна протоколу → "8");
+  - `WindowLayout.build` назавжди змінює `CELLS`, якщо розкладка не влазить;
+  - вкладки стоять у цільовій позиції, поки вікно ще їде (анімація);
+  - відкрита книга рецептів ламає розкладку; `moveActive` зсуває всі віджети відносно;
+  - `expectedPin` занадто широкий; стиснення трафіку снапшотів (без слотів інвентаря в пінах);
+  - UX: показ ліміту шпильок і попередження про дальність на клієнті (потрібен maxPins/pinRange у пакеті),
+    курсор-рука, одноразові підказки, «взято N × предмет» після JEI/EMI.
+

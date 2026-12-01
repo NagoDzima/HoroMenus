@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.holomenus.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ServerPlayerMixin"
+  ],
+  "client": [
+    "AbstractContainerScreenAccessor",
+    "AbstractContainerScreenMixin",
+    "MouseHandlerAccessor",
+    "ClickedOutsideMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
