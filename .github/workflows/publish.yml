@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # to compare mod_version with the commit before this push
 
       - name: Read mod version
         id: meta
@@ -53,15 +55,31 @@ jobs:
         id: check
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          # with the token, so a private / draft project is visible too (otherwise every push would publish again)
+          version="${{ steps.meta.outputs.version }}"
+          # 1) the main rule: a push publishes only when it changed mod_version
+          if [ "${{ github.event_name }}" = "push" ]; then
+            prev=""
+            if [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then
+              prev=$(git show "$BEFORE:gradle.properties" | grep -E '^mod_version=' | tail -n1 | cut -d= -f2 | tr -d '[:space:]')
+            fi
+            if [ "$prev" = "$version" ]; then
+              echo "mod_version is still $version in this push: nothing to publish."
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "mod_version changed: '${prev}' -> '${version}'"
+          fi
+          # 2) extra safety when Modrinth lets us see the project (a private project may answer 404)
           code=$(curl -s -o versions.json -w '%{http_code}' \
             -H "Authorization: $MODRINTH_TOKEN" \
             -H "User-Agent: holomenus-ci (github actions)" \
             "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT}/version")
           if [ "$code" != "200" ]; then
-            echo "::error::Modrinth answered $code when asked for the project's versions; not publishing blindly."
-            exit 1
+            echo "::warning::Modrinth answered $code for the version list (private project or token without read scope)."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if jq -e --arg v "${{ steps.meta.outputs.version }}" 'any(.[]; .version_number == $v)' versions.json > /dev/null; then
             echo "Version ${{ steps.meta.outputs.version }} is already on Modrinth: nothing to do."
