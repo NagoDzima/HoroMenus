@@ -62,8 +62,6 @@ public final class ScreenHandler {
     @Nullable private static Screen paintedFor;
     /** Per screen class: must our windows be drawn at the very end (see {@link #latePaint})? */
     private static final Map<Class<?>, Boolean> LATE = new HashMap<>();
-    /** Which rect the real window occupied last frame (to slide it, not snap it, when that changes). */
-    private static long lastActiveKey = WindowLayout.MAIN;
 
     private enum Press { NONE, TAB, STATIC_TITLE, ACTIVE_TITLE }
 
@@ -121,6 +119,9 @@ public final class ScreenHandler {
     private static void moveActive(AbstractContainerScreen<?> s, int dx, int dy) {
         if (dx == 0 && dy == 0) {
             return;
+        }
+        if (latePaint(s) && !OwoMover.shift(s, dx, dy)) {
+            return; // an owo-lib panel we cannot move: leave the whole window where it is
         }
         AbstractContainerScreenAccessor a = acc(s);
         a.holomenus$setLeftPos(a.holomenus$getLeftPos() + dx);
@@ -275,6 +276,7 @@ public final class ScreenHandler {
             io.github.holomenus.compat.emi.EmiPull.install(); // cheap; re-wraps after EMI reloads
         }
         restoreCursor();
+        OwoMover.reset(event.getScreen()); // owo laid its panel out again at its own place
         consumedPress = false;
         cancelPress();
         movedByUs = false; // vanilla just placed the window from scratch
@@ -304,7 +306,6 @@ public final class ScreenHandler {
         frame = null;
         baseFrame = null;
         ANIM.clear();
-        lastActiveKey = WindowLayout.MAIN;
         cancelPress();
     }
 
@@ -332,7 +333,7 @@ public final class ScreenHandler {
         float t = 1f - (float) Math.exp(-dt * 16f);
 
         // owo-lib screens lay out their own panel: we cannot move them, so the docks go around them instead
-        int[] fixed = latePaint(s) ? new int[] {left, top} : null;
+        int[] fixed = fixedScreen(s) ? new int[] {left, top} : null;
         WindowLayout.Frame base = WindowLayout.build(s, iw, ih, fixed);
         baseFrame = base;
         WindowLayout.Frame f = base;
@@ -371,11 +372,6 @@ public final class ScreenHandler {
             return;
         }
 
-        if (f.activeKey != lastActiveKey) {
-            // the real window moves to another cell: start its slide from where it is now
-            ANIM.put(f.activeKey, new float[] {left, top});
-            lastActiveKey = f.activeKey;
-        }
         ANIM.keySet().retainAll(f.rects.keySet());
         for (Map.Entry<Long, int[]> e : f.rects.entrySet()) {
             int[] r = e.getValue();
@@ -428,6 +424,11 @@ public final class ScreenHandler {
             }
             return false;
         });
+    }
+
+    /** A screen we cannot move at all (owo-lib without the API we need): the docks are laid out around it. */
+    private static boolean fixedScreen(Screen s) {
+        return latePaint(s) && !OwoMover.available(s);
     }
 
     /** Behind the open window: read-only windows and the inactive tabs. */
@@ -847,7 +848,7 @@ public final class ScreenHandler {
         // the open window: only its title bar is ours (to drag it), the rest is vanilla
         if (insideActive(s, mx, my)) {
             boolean onTitle = my < acc(s).holomenus$getTopPos() + TITLE_BAR && acc(s).holomenus$getHoveredSlot() == null;
-            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty() && !latePaint(s)) {
+            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty() && !fixedScreen(s)) {
                 beginPress(Press.ACTIVE_TITLE, ClientPins.activePinId, mx, my);
                 event.setCanceled(true);
             }
@@ -947,7 +948,7 @@ public final class ScreenHandler {
             if (Math.abs(curX - pressX) + Math.abs(curY - pressY) < 5 || !ClientPins.PINS.containsKey(pressPin)) {
                 return;
             }
-            if (pressPin == ClientPins.activePinId && latePaint(s)) {
+            if (pressPin == ClientPins.activePinId && fixedScreen(s)) {
                 return; // an owo-lib window cannot be moved, so it cannot be docked while it is open
             }
             dragging = true;
