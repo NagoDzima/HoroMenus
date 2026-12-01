@@ -1,0 +1,122 @@
+name: Publish to Modrinth
+
+# Runs on every push to main, but only uploads when mod_version in gradle.properties is a version
+# Modrinth does not have yet. So: bump mod_version + push = new Modrinth release; other pushes do nothing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: modrinth-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      MODRINTH_PROJECT: ${{ vars.MODRINTH_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read mod version
+        id: meta
+        run: |
+          version=$(grep -E '^mod_version=' gradle.properties | tail -n1 | cut -d= -f2 | tr -d '[:space:]')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # release / beta / alpha from the version string (e.g. 0.8.0-beta.1 -> beta)
+          case "$version" in
+            *alpha*) echo "type=alpha" >> "$GITHUB_OUTPUT" ;;
+            *beta*|0.*) echo "type=beta" >> "$GITHUB_OUTPUT" ;;
+            *) echo "type=release" >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "Mod version: $version"
+
+      - name: Check settings
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          if [ -z "$MODRINTH_TOKEN" ]; then
+            echo "::error::Secret MODRINTH_TOKEN is missing (Settings > Secrets and variables > Actions > Secrets)."
+            exit 1
+          fi
+          if [ -z "$MODRINTH_PROJECT" ]; then
+            echo "::error::Variable MODRINTH_PROJECT_ID is missing (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+
+      - name: Skip if this version is already on Modrinth
+        id: check
+        run: |
+          code=$(curl -s -o versions.json -w '%{http_code}' \
+            -H "User-Agent: holomenus-ci (github actions)" \
+            "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT}/version")
+          if [ "$code" != "200" ]; then
+            echo "::warning::Modrinth answered $code; trying to publish anyway (a private/draft project is not listed publicly)."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if jq -e --arg v "${{ steps.meta.outputs.version }}" 'any(.[]; .version_number == $v)' versions.json > /dev/null; then
+            echo "Version ${{ steps.meta.outputs.version }} is already on Modrinth: nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup JDK 21
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        if: steps.check.outputs.exists == 'false'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          chmod +x gradlew
+          ./gradlew clean build
+          # the MDK example mod must never ship (it crashes the game)
+          if unzip -l "build/libs/holomenus-${{ steps.meta.outputs.version }}.jar" | grep -q 'com/example'; then
+            echo "::error::The jar contains the MDK example mod (com/example)."
+            exit 1
+          fi
+
+      - name: Changelog from README
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          # the "### <version>" section of README.md, up to the next heading
+          awk -v v="### ${{ steps.meta.outputs.version }}" '
+            $0 == v { on = 1; next }
+            on && /^##/ { exit }
+            on { print }
+          ' README.md > CHANGELOG_SECTION.md
+          if [ ! -s CHANGELOG_SECTION.md ]; then
+            echo "Holo Menus ${{ steps.meta.outputs.version }}" > CHANGELOG_SECTION.md
+          fi
+          cat CHANGELOG_SECTION.md
+
+      - name: Publish to Modrinth
+        if: steps.check.outputs.exists == 'false'
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: build/libs/holomenus-${{ steps.meta.outputs.version }}.jar
+          name: Holo Menus ${{ steps.meta.outputs.version }}
+          version: ${{ steps.meta.outputs.version }}
+          version-type: ${{ steps.meta.outputs.type }}
+          changelog-file: CHANGELOG_SECTION.md
+          loaders: neoforge
+          game-versions: 1.21.1
+          java: 21
+          dependencies: |
+            jei(optional)
+            emi(optional)
