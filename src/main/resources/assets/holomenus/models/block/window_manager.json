@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "holomenus:block/window_manager_top",
+    "bottom": "holomenus:block/window_manager_top",
+    "side": "holomenus:block/window_manager_side"
+  }
+}

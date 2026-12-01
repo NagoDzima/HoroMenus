@@ -12,7 +12,7 @@ public final class Network {
     private Network() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("7");
+        PayloadRegistrar registrar = event.registrar("8");
 
         // Client handlers live in client-only classes; a lambda body is only linked when it
         // actually runs, which never happens on a dedicated server.
@@ -42,6 +42,25 @@ public final class Network {
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
                         MenuTracker.onPinSlot(player, payload.pinId(), payload.slot(), payload.button(), payload.shift());
+                    }
+                });
+        registrar.playToClient(BoundManagerPayload.TYPE, BoundManagerPayload.STREAM_CODEC,
+                (payload, context) -> io.github.holomenus.client.ClientBinding.handle(payload));
+        // both ways: client -> server "open my manager", server -> client "could not, open the inventory"
+        registrar.playBidirectional(OpenBoundPayload.TYPE, OpenBoundPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        io.github.holomenus.manager.Binding.openBound(player);
+                    } else {
+                        io.github.holomenus.client.ClientBinding.refused();
+                    }
+                });
+        registrar.playToServer(ManagerLayoutPayload.TYPE, ManagerLayoutPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player
+                            && player.containerMenu instanceof io.github.holomenus.manager.ManagerMenu menu
+                            && menu.containerId == payload.containerId()) {
+                        menu.applyLayout(player, payload.sides(), payload.ranks());
                     }
                 });
         registrar.playToServer(PinActionPayload.TYPE, PinActionPayload.STREAM_CODEC,

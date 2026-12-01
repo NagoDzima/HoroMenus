@@ -17,6 +17,7 @@ public final class HoloMenus {
 
     public HoloMenus(IEventBus modBus, ModContainer container) {
         modBus.addListener(Network::register);
+        io.github.holomenus.manager.HoloRegistry.register(modBus);
         container.registerConfig(ModConfig.Type.CLIENT, Config.CLIENT_SPEC);
         container.registerConfig(ModConfig.Type.SERVER, Config.SERVER_SPEC);
     }

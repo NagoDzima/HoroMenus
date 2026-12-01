@@ -156,7 +156,7 @@ final class PanelPainter {
     }
 
     /** Vanilla window frame: black outline, white top-left bevel, dark bottom-right bevel. */
-    private static void drawWindow(GuiGraphics g, int w, int h) {
+    static void drawWindow(GuiGraphics g, int w, int h) {
         final int black = 0xFF000000;
         final int white = 0xFFFFFFFF;
         final int bg = 0xFFC6C6C6;
@@ -191,7 +191,7 @@ final class PanelPainter {
     }
 
     /** Vanilla slot: dark top-left edge, white bottom-right edge, grey inside. */
-    private static void drawSlot(GuiGraphics g, int x, int y) {
+    static void drawSlot(GuiGraphics g, int x, int y) {
         g.fill(x - 1, y - 1, x + 17, y + 17, 0xFFFFFFFF);
         g.fill(x - 1, y - 1, x + 16, y + 16, 0xFF373737);
         g.fill(x, y, x + 16, y + 16, 0xFF8B8B8B);

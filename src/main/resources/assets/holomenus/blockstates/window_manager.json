@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "holomenus:block/window_manager"
+    }
+  }
+}

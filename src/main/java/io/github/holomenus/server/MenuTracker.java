@@ -572,7 +572,8 @@ public final class MenuTracker {
             st.containerId = menu.containerId;
             st.type = type;
             st.title = isInventory || st.pendingTitle == null ? Component.empty() : st.pendingTitle;
-            st.activePos = isInventory ? null : st.pendingPos;
+            st.activePos = isInventory || menu instanceof io.github.holomenus.manager.ManagerMenu
+                    ? null : st.pendingPos;
             st.pendingTitle = null;
             st.pendingPos = null;
             st.sentOnce = false; // the client forgets the pin state whenever a screen opens: always resend
@@ -593,7 +594,8 @@ public final class MenuTracker {
         // The open window is shared unless it is your own inventory (privacy, off by default);
         // pinned windows are shared whenever some screen is open.
         boolean screenOpen = !isInventory || st.inventoryScreen;
-        boolean shareActive = !isInventory ? Config.SERVER.shareContainers.get()
+        boolean shareActive = !isInventory
+                ? Config.SERVER.shareContainers.get() && !(menu instanceof io.github.holomenus.manager.ManagerMenu)
                 : Config.SERVER.shareInventoryScreen.get();
         boolean sharePins = Config.SERVER.sharePinnedWindows.get() && !st.pins.isEmpty();
         boolean show = !player.isSpectator() && screenOpen && (shareActive || sharePins);
@@ -635,7 +637,7 @@ public final class MenuTracker {
         }
 
         // 4) tell the owner whether the current GUI can be pinned
-        boolean pinnable = st.activePos != null && !isInventory;
+        boolean pinnable = st.activePos != null && !isInventory && pinnableBlock(player, st.activePos);
         long pinId = pinnable ? st.activePos.asLong() : ActiveStatePayload.NO_PIN;
         boolean pinned = pinnable && st.pins.containsKey(pinId);
         if (!st.sentOnce || st.sentPinnable != pinnable || st.sentPinned != pinned || st.sentPinId != pinId) {
@@ -649,8 +651,18 @@ public final class MenuTracker {
 
     // ---------------------------------------------------------------- pins
 
+    /** Pinning from the window is for vanilla blocks; modded ones go through a Window Manager (config). */
+    private static boolean pinnableBlock(ServerPlayer player, BlockPos pos) {
+        if (!Config.SERVER.vanillaPinsOnly.get()) {
+            return true;
+        }
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(player.level().getBlockState(pos).getBlock());
+        return "minecraft".equals(id.getNamespace());
+    }
+
     private static void togglePin(ServerPlayer player, State st) {
-        if (st.activePos == null || player.containerMenu == player.inventoryMenu) {
+        if (st.activePos == null || player.containerMenu == player.inventoryMenu
+                || !pinnableBlock(player, st.activePos)) {
             return;
         }
         long id = st.activePos.asLong();

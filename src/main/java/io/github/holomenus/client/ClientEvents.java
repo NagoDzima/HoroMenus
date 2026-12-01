@@ -31,6 +31,7 @@ public final class ClientEvents {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientPanels.clear();
         ClientPins.clear();
+        ClientBinding.clear();
     }
 
     // Vanilla does not tell the server when the inventory (E) is opened, so we do.
@@ -38,6 +39,12 @@ public final class ClientEvents {
     @SubscribeEvent
     public static void onScreenOpening(ScreenEvent.Opening event) {
         if (event.getNewScreen() instanceof InventoryScreen) {
+            if (ClientBinding.shouldOpenManager()) {
+                // E near your Window Manager: open that instead (Shift + E still opens the normal inventory)
+                event.setCanceled(true);
+                ClientBinding.openManager();
+                return;
+            }
             sendInventory(true);
         }
     }

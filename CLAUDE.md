@@ -27,7 +27,7 @@
 ## Збірка
 - Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
   `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=holomenus`,
-  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.8.0`, `mod_group_id=io.github.holomenus`.
+  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.9.0`, `mod_group_id=io.github.holomenus`.
 - `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
   залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
   `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
@@ -163,4 +163,18 @@
 - Workflow `.github/workflows/publish.yml` публікує на Modrinth (секрет `MODRINTH_TOKEN`, змінна `MODRINTH_PROJECT_ID`)
   кожну нову `mod_version` після пушу в main. Закомічено локально, ще НЕ запушено.
 - 0.8.0 у грі ще НЕ перевірена.
+
+## Стан на 0.9.0 (2026-12-01) — Віконний менеджер
+- Пакет `manager/`: `HoloRegistry` (блок, item, BE, menu type), `WindowManagerBlock`, `WindowManagerBlockEntity`
+  (links: pos/side/rank, revision), `ManagerMenu` (слоти всіх лінків через `LinkedHandler` = BlockCapabilityCache
+  на `Capabilities.ItemHandler.BLOCK` + 36 слотів гравця; УСІ кліки по `ManagerSlot` обробляє `clicked()` через
+  insert/extract — ванільний `set` у чужі сховища заборонено, `mayPlace` = false; кнопки: 0 = прив'язати, 99/100+n = фокус),
+  `Linking` (режим під'єднання, промені частинок), `Binding` (прив'язка до E у persistent data гравця).
+- Клієнт: `client/ManagerScreen` (своя розкладка: main + вкладки рядами по 6 + доки; слоти рухає `mixin/SlotAccessor`),
+  `client/ClientBinding` (перехоплення E у `ClientEvents`, у креативі не перехоплює; відмова сервера → звичайний інвентар).
+- Мережа: протокол "8"; `ManagerLayoutPayload`, `BoundManagerPayload`, `OpenBoundPayload` (в обидва боки).
+- Шпилька лише для ванільних блоків (`pins.vanillaPinsOnly`); owo-lib екрани (`latePaint`) ScreenHandler не чіпає. `OwoMover` видалено.
+- Ресурси: `textures/block/window_manager_side/top.png`, blockstate/model, recipe, loot_table, mineable/pickaxe.
+- Рев'ю двох агентів (клієнт + сервер/дюпи) враховано. У грі 0.9.0 ще НЕ перевірена. Нічого не запушено
+  (пуш у main одразу публікує на Modrinth).
 

@@ -89,7 +89,10 @@ public final class ScreenHandler {
 
     @Nullable
     private static AbstractContainerScreen<?> windowed(Screen screen) {
-        if (screen instanceof AbstractContainerScreen<?> s && !(screen instanceof CreativeModeInventoryScreen)) {
+        // Creative has its own tabs; owo-lib screens (Oritech...) lay out their own panel and cannot be moved
+        // safely; the Window Manager has its own layout. All of those stay exactly as their mod made them.
+        if (screen instanceof AbstractContainerScreen<?> s && !(screen instanceof CreativeModeInventoryScreen)
+                && !(screen instanceof ManagerScreen) && !latePaint(s)) {
             return s;
         }
         return null;
@@ -120,20 +123,9 @@ public final class ScreenHandler {
         if (dx == 0 && dy == 0) {
             return;
         }
-        boolean owo = latePaint(s);
-        if (owo && !OwoMover.available(s)) {
-            return; // an owo-lib panel we cannot move: leave the whole window where it is
-        }
         AbstractContainerScreenAccessor a = acc(s);
         a.holomenus$setLeftPos(a.holomenus$getLeftPos() + dx);
         a.holomenus$setTopPos(a.holomenus$getTopPos() + dy);
-        // owo puts its slots back relative to leftPos while it lays the panel out again, so leftPos must
-        // already be the new one here (the other order moved those slots twice)
-        if (owo && !OwoMover.shift(s, dx, dy)) {
-            a.holomenus$setLeftPos(a.holomenus$getLeftPos() - dx);
-            a.holomenus$setTopPos(a.holomenus$getTopPos() - dy);
-            return;
-        }
         for (GuiEventListener child : s.children()) {
             if (child instanceof AbstractWidget widget) {
                 widget.setX(widget.getX() + dx);
@@ -284,7 +276,6 @@ public final class ScreenHandler {
             io.github.holomenus.compat.emi.EmiPull.install(); // cheap; re-wraps after EMI reloads
         }
         restoreCursor();
-        OwoMover.reset(event.getScreen()); // owo laid its panel out again at its own place
         consumedPress = false;
         cancelPress();
         movedByUs = false; // vanilla just placed the window from scratch
@@ -340,15 +331,13 @@ public final class ScreenHandler {
         lastFrameNanos = now;
         float t = 1f - (float) Math.exp(-dt * 16f);
 
-        // owo-lib screens lay out their own panel: we cannot move them, so the docks go around them instead
-        int[] fixed = fixedScreen(s) ? new int[] {left, top} : null;
-        WindowLayout.Frame base = WindowLayout.build(s, iw, ih, fixed);
+        WindowLayout.Frame base = WindowLayout.build(s, iw, ih, null);
         baseFrame = base;
         WindowLayout.Frame f = base;
         if (dragging) {
             // live preview: everything already moves to where it would be after dropping here
             if (dragTarget != null) {
-                WindowLayout.Frame preview = WindowLayout.preview(s, iw, ih, pressPin, dragTarget, fixed);
+                WindowLayout.Frame preview = WindowLayout.preview(s, iw, ih, pressPin, dragTarget, null);
                 targetOk = WindowLayout.landed(preview, pressPin, dragTarget);
                 if (targetOk) {
                     f = preview;
@@ -402,7 +391,7 @@ public final class ScreenHandler {
         }
 
         // put the real window where the layout wants it (done before render, so background and slots agree)
-        if (!recipeBookOpen(s) && fixed == null) {
+        if (!recipeBookOpen(s)) {
             int[] target = f.rects.get(f.activeKey);
             if (target != null) {
                 int[] p = pos(f.activeKey, target);
@@ -432,11 +421,6 @@ public final class ScreenHandler {
             }
             return false;
         });
-    }
-
-    /** A screen we cannot move at all (owo-lib without the API we need): the docks are laid out around it. */
-    private static boolean fixedScreen(Screen s) {
-        return latePaint(s) && !OwoMover.available(s);
     }
 
     /** Behind the open window: read-only windows and the inactive tabs. */
@@ -544,6 +528,11 @@ public final class ScreenHandler {
      * the others are a bit lower, darker and sit behind the window (lighter on hover).
      */
     private static void drawTab(GuiGraphics g, WindowLayout.Tab t, boolean hover) {
+        drawTab(g, t, hover, true);
+    }
+
+    /** {@code markUnpinned}: draw tabs of blocks that are not pinned faded (pin tabs only). */
+    static void drawTab(GuiGraphics g, WindowLayout.Tab t, boolean hover, boolean markUnpinned) {
         final int black = 0xFF000000;
         final int white = 0xFFFFFFFF;
         final int shadow = 0xFF555555;
@@ -579,7 +568,7 @@ public final class ScreenHandler {
             g.fill(x + w - 2, y + 2, x + w - 1, bottom, 0xFF6E6E6E);
             g.renderItem(ClientPins.icon(t.pinId()), x + 4, y + 2);
         }
-        if (t.pinId() != ClientPins.INVENTORY && !ClientPins.PINS.containsKey(t.pinId())) {
+        if (markUnpinned && t.pinId() != ClientPins.INVENTORY && !ClientPins.PINS.containsKey(t.pinId())) {
             // not pinned: faded icon and a dashed top edge, so it never looks like a real tab
             int top = t.selected() ? t.y() : t.y() + 3;
             g.pose().pushPose();
@@ -861,7 +850,7 @@ public final class ScreenHandler {
         // the open window: only its title bar is ours (to drag it), the rest is vanilla
         if (insideActive(s, mx, my)) {
             boolean onTitle = my < acc(s).holomenus$getTopPos() + TITLE_BAR && acc(s).holomenus$getHoveredSlot() == null;
-            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty() && !fixedScreen(s)) {
+            if (button == 0 && onTitle && ClientPins.activePinned && s.getMenu().getCarried().isEmpty()) {
                 beginPress(Press.ACTIVE_TITLE, ClientPins.activePinId, mx, my);
                 event.setCanceled(true);
             }
@@ -960,9 +949,6 @@ public final class ScreenHandler {
         if (!dragging) {
             if (Math.abs(curX - pressX) + Math.abs(curY - pressY) < 5 || !ClientPins.PINS.containsKey(pressPin)) {
                 return;
-            }
-            if (pressPin == ClientPins.activePinId && fixedScreen(s)) {
-                return; // an owo-lib window cannot be moved, so it cannot be docked while it is open
             }
             dragging = true;
             if (pressPin == ClientPins.activePinId) {

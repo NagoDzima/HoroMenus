@@ -70,6 +70,10 @@ public final class Config {
         public final ModConfigSpec.IntValue maxPins;
         public final ModConfigSpec.DoubleValue pinRange;
         public final ModConfigSpec.BooleanValue allowIngredientPull;
+        public final ModConfigSpec.BooleanValue vanillaPinsOnly;
+        public final ModConfigSpec.IntValue managerMaxLinks;
+        public final ModConfigSpec.DoubleValue managerLinkRange;
+        public final ModConfigSpec.DoubleValue managerOpenRange;
 
         Server(ModConfigSpec.Builder b) {
             b.push("sharing");
@@ -92,6 +96,17 @@ public final class Config {
             allowIngredientPull = b.comment("Allow JEI / EMI recipe fill to take missing ingredients from pinned storages",
                             "(chests, barrels...; never from furnaces or machine outputs).")
                     .define("allowIngredientPull", true);
+            vanillaPinsOnly = b.comment("Only vanilla blocks can be pinned from their window. Modded storages and",
+                            "machines are linked to a Window Manager instead.")
+                    .define("vanillaPinsOnly", true);
+            b.pop();
+            b.push("windowManager");
+            managerMaxLinks = b.comment("How many blocks one Window Manager can link.")
+                    .defineInRange("maxLinks", 8, 1, 16);
+            managerLinkRange = b.comment("Linked blocks must be within this distance of the Window Manager (blocks).")
+                    .defineInRange("linkRange", 12.0, 2.0, 32.0);
+            managerOpenRange = b.comment("A Window Manager can be used (and opened with E) from this far away (blocks).")
+                    .defineInRange("openRange", 32.0, 4.0, 128.0);
             b.pop();
         }
     }

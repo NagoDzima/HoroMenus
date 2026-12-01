@@ -10,7 +10,8 @@
     "AbstractContainerScreenAccessor",
     "AbstractContainerScreenMixin",
     "MouseHandlerAccessor",
-    "ClickedOutsideMixin"
+    "ClickedOutsideMixin",
+    "SlotAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
