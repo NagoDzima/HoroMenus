@@ -65,6 +65,9 @@ public final class Linking {
                 finish(player, true);
             } else {
                 SESSIONS.put(player.getUUID(), new Session(pos.immutable(), level.dimension(), level.getGameTime()));
+                if (level.getBlockEntity(pos) instanceof WindowManagerBlockEntity started) {
+                    show(player, started);
+                }
                 level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.BLOCKS, 0.8f, 1.2f);
                 player.displayClientMessage(Component.translatable("holomenus.link.start"), true);
             }
@@ -92,6 +95,7 @@ public final class Linking {
         }
         if (be.isLinked(pos)) {
             be.unlink(pos);
+            show(player, be);
             beam(level, session.manager, pos, RED, null);
             level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.BLOCKS, 0.8f, 0.8f);
             player.displayClientMessage(Component.translatable("holomenus.link.removed", name(level, pos),
@@ -119,6 +123,7 @@ public final class Linking {
             return;
         }
         be.link(pos);
+        show(player, be);
         beam(level, session.manager, pos, GOLD, null);
         level.sendParticles(GOLD, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 14, 0.35, 0.35, 0.35, 0);
         level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1f, 1.4f);
@@ -164,9 +169,23 @@ public final class Linking {
         SESSIONS.clear();
     }
 
+    /** Tells the linking player's client what to outline. */
+    private static void show(ServerPlayer player, WindowManagerBlockEntity be) {
+        java.util.List<BlockPos> links = new java.util.ArrayList<>();
+        for (WindowManagerBlockEntity.Link l : be.links()) {
+            if (links.size() < 64) {
+                links.add(l.pos);
+            }
+        }
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                new io.github.holomenus.network.LinkSessionPayload(true, be.getBlockPos(), links));
+    }
+
     private static void finish(ServerPlayer player, boolean sound) {
         Session s = SESSIONS.remove(player.getUUID());
         if (s != null) {
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                    io.github.holomenus.network.LinkSessionPayload.off());
             if (sound) {
                 player.serverLevel().playSound(null, s.manager, SoundEvents.AMETHYST_BLOCK_RESONATE,
                         SoundSource.BLOCKS, 0.8f, 0.8f);

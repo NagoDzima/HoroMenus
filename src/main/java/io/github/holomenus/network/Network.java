@@ -44,6 +44,8 @@ public final class Network {
                         MenuTracker.onPinSlot(player, payload.pinId(), payload.slot(), payload.button(), payload.shift());
                     }
                 });
+        registrar.playToClient(LinkSessionPayload.TYPE, LinkSessionPayload.STREAM_CODEC,
+                (payload, context) -> io.github.holomenus.client.LinkHighlight.handle(payload));
         registrar.playToClient(BoundManagerPayload.TYPE, BoundManagerPayload.STREAM_CODEC,
                 (payload, context) -> io.github.holomenus.client.ClientBinding.handle(payload));
         // both ways: client -> server "open my manager", server -> client "could not, open the inventory"

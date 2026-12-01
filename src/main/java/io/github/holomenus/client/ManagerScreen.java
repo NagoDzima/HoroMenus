@@ -309,7 +309,7 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
             }
         }
         // main window
-        drawPanel(g, p.main, p.focus >= 0 ? name(p.focus) : title);
+        drawPanel(g, p.main, p.focus >= 0 ? name(p.focus) : title, 34); // room for the bind button
         if (p.focus >= 0) {
             slotFrames(g, p.main, p.focus);
         }
@@ -321,7 +321,7 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
         }
         // docked windows
         for (Map.Entry<Integer, int[]> e : p.panels.entrySet()) {
-            drawPanel(g, e.getValue(), name(e.getKey()));
+            drawPanel(g, e.getValue(), name(e.getKey()), 16);
             slotFrames(g, e.getValue(), e.getKey());
         }
         for (WindowLayout.Tab t : p.tabRects) {
@@ -336,11 +336,11 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
         // titles are drawn with the panels
     }
 
-    private void drawPanel(GuiGraphics g, int[] r, Component title) {
+    private void drawPanel(GuiGraphics g, int[] r, Component title, int titleMargin) {
         g.pose().pushPose();
         g.pose().translate(r[0], r[1], 0f);
         PanelPainter.drawWindow(g, r[2], r[3]);
-        g.drawString(font, font.plainSubstrByWidth(title.getString(), r[2] - 16), 8, 6, TEXT, false);
+        g.drawString(font, font.plainSubstrByWidth(title.getString(), r[2] - titleMargin), 8, 6, TEXT, false);
         g.pose().popPose();
     }
 
@@ -365,7 +365,7 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
 
     private int[] bindButton() {
         int[] m = plan.main;
-        return new int[] {m[0] + m[2] - 20, m[1] + plan.gridEnd + 1, 12, 12};
+        return new int[] {m[0] + m[2] - 18, m[1] + 3, 12, 12}; // in the title bar, top right
     }
 
     private void drawBindButton(GuiGraphics g, int mx, int my) {

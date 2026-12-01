@@ -32,6 +32,7 @@ public final class ClientEvents {
         ClientPanels.clear();
         ClientPins.clear();
         ClientBinding.clear();
+        LinkHighlight.clear();
     }
 
     // Vanilla does not tell the server when the inventory (E) is opened, so we do.
