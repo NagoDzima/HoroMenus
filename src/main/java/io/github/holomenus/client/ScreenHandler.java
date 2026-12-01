@@ -58,6 +58,10 @@ public final class ScreenHandler {
     private static final Map<Long, float[]> ANIM = new HashMap<>();
     private static final boolean EMI_LOADED = net.neoforged.fml.ModList.get().isLoaded("emi");
     private static long lastFrameNanos;
+    /** The screen whose background hook drew our windows this frame (null: it did not run). */
+    @Nullable private static Screen paintedFor;
+    /** Per screen class: must our windows be drawn at the very end (see {@link #latePaint})? */
+    private static final Map<Class<?>, Boolean> LATE = new HashMap<>();
     /** Which rect the real window occupied last frame (to slide it, not snap it, when that changes). */
     private static long lastActiveKey = WindowLayout.MAIN;
 
@@ -408,11 +412,36 @@ public final class ScreenHandler {
 
     // ------------------------------------------------------------------ drawing (called from the mixin)
 
+    /**
+     * Screens that draw their own UI after the window background (owo-lib, used by Oritech and others) can cover
+     * the whole screen with it, which hid our windows while they still took clicks. For those our windows and
+     * tabs are drawn at the very end instead (they never overlap the open window, so nothing is hidden).
+     */
+    private static boolean latePaint(Screen s) {
+        return LATE.computeIfAbsent(s.getClass(), c -> {
+            for (Class<?> k = c; k != null && k != AbstractContainerScreen.class; k = k.getSuperclass()) {
+                if (k.getName().startsWith("io.wispforest.owo.")) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
     /** Behind the open window: read-only windows and the inactive tabs. */
     public static void beforeWindowBackground(AbstractContainerScreen<?> s, GuiGraphics g, int mx, int my) {
         if (windowed(s) == null) {
             return;
         }
+        paintedFor = s;
+        if (latePaint(s)) {
+            return; // drawn in onRenderPost instead
+        }
+        paintWindows(s, g, mx, my, false);
+    }
+
+    /** Our read-only windows and the inactive tabs. late = drawn on top of a finished screen (tabs clipped). */
+    private static void paintWindows(AbstractContainerScreen<?> s, GuiGraphics g, int mx, int my, boolean late) {
         WindowLayout.Frame f = frameFor(s);
         if (f == null || !f.managed) {
             return;
@@ -459,10 +488,20 @@ public final class ScreenHandler {
             RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
         }
 
+        if (late) {
+            // on top of the screen the inactive tabs must still look tucked behind the window: clip at its top
+            int windowTop = f.activeKey == WindowLayout.MAIN
+                    ? acc(s).holomenus$getTopPos()
+                    : pos(WindowLayout.MAIN, f.mainRect)[1];
+            g.enableScissor(0, 0, s.width, Math.max(0, windowTop));
+        }
         for (WindowLayout.Tab t : f.tabs) {
             if (!t.selected()) {
                 drawTab(g, t, !dragging && tabAt(f, mx, my) == t);
             }
+        }
+        if (late) {
+            g.disableScissor();
         }
         g.flush();
         RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
@@ -470,7 +509,7 @@ public final class ScreenHandler {
 
     /** On top of the window edge: the selected tab, exactly like the creative inventory. */
     public static void afterWindowBackground(AbstractContainerScreen<?> s, GuiGraphics g, int mx, int my) {
-        if (windowed(s) == null) {
+        if (windowed(s) == null || latePaint(s)) {
             return;
         }
         WindowLayout.Frame f = frameFor(s);
@@ -560,6 +599,21 @@ public final class ScreenHandler {
         int mx = event.getMouseX();
         int my = event.getMouseY();
         WindowLayout.Frame f = frameFor(s);
+
+        // screens that cover our windows, or that never ran our background hook: draw them now, on top
+        if (f != null && f.managed && (latePaint(s) || paintedFor != s)) {
+            g.flush();
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+            paintWindows(s, g, mx, my, true);
+            for (WindowLayout.Tab t : f.tabs) {
+                if (t.selected()) {
+                    drawTab(g, t, false);
+                }
+            }
+            g.flush();
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+        }
+        paintedFor = null;
 
         g.pose().pushPose();
         g.pose().translate(0f, 0f, 400f);
