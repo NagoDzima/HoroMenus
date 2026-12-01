@@ -36,10 +36,11 @@ import org.lwjgl.opengl.GL11;
  * Your own screen:
  * <ul>
  *   <li>pinned windows appear as creative-style tabs on top of the open window; click a tab to switch;</li>
- *   <li>drag a tab (or a docked window by its title bar) and free spots light up around the windows;
- *       drop it there to see both side by side; drag it back onto the main window to turn it into a tab;</li>
+ *   <li>drag a tab (or a docked window by its title bar) to the left or right of the main window to dock it
+ *       there (docks are columns, the drop position follows the cursor height); drag it onto the main window
+ *       to turn it back into a tab. While dragging, everything already slides to where it would be;</li>
  *   <li>the pin button above the window pins / unpins the block you have open;</li>
- *   <li>right-click (or middle-click) a tab, or the x of a docked window, to unpin it.</li>
+ *   <li>the x of a docked window, or the pin button, unpins it.</li>
  * </ul>
  */
 @EventBusSubscriber(modid = HoloMenus.MODID, value = Dist.CLIENT)
@@ -51,13 +52,14 @@ public final class ScreenHandler {
     @Nullable private static WindowLayout.Frame frame;
     /** The real layout, without preview. */
     @Nullable private static WindowLayout.Frame baseFrame;
-    @Nullable private static WindowLayout.Frame undockPreview;
     /** We moved the open window away from where vanilla put it (so we must bring it back later). */
     private static boolean movedByUs;
     /** Animated on-screen position of every cell key, so windows slide instead of jumping. */
     private static final Map<Long, float[]> ANIM = new HashMap<>();
     private static final boolean EMI_LOADED = net.neoforged.fml.ModList.get().isLoaded("emi");
     private static long lastFrameNanos;
+    /** Which rect the real window occupied last frame (to slide it, not snap it, when that changes). */
+    private static long lastActiveKey = WindowLayout.MAIN;
 
     private enum Press { NONE, TAB, STATIC_TITLE, ACTIVE_TITLE }
 
@@ -72,9 +74,9 @@ public final class ScreenHandler {
     private static double curY;
     private static int dragW;
     private static int dragH;
-    private static List<WindowLayout.Zone> zones = List.of();
-    @Nullable private static WindowLayout.Zone hoverZone;
-    private static boolean hoverUndock;
+    /** While dragging: where the window would go if dropped now, and whether there is room for it there. */
+    @Nullable private static WindowLayout.Target dragTarget;
+    private static boolean targetOk;
 
     @Nullable private static double[] pendingCursor;
     private static long pendingCursorTime;
@@ -270,15 +272,13 @@ public final class ScreenHandler {
         }
         restoreCursor();
         consumedPress = false;
-        press = Press.NONE;
-        dragging = false;
+        cancelPress();
         movedByUs = false; // vanilla just placed the window from scratch
     }
 
     @SubscribeEvent
     public static void onClosing(ScreenEvent.Closing event) {
-        press = Press.NONE;
-        dragging = false;
+        cancelPress();
     }
 
     private static void restoreCursor() {
@@ -298,9 +298,10 @@ public final class ScreenHandler {
 
     static void reset() {
         frame = null;
+        baseFrame = null;
         ANIM.clear();
-        press = Press.NONE;
-        dragging = false;
+        lastActiveKey = WindowLayout.MAIN;
+        cancelPress();
     }
 
     // ------------------------------------------------------------------ layout + animation (before the screen renders)
@@ -312,6 +313,9 @@ public final class ScreenHandler {
             return;
         }
         ClientPins.refresh();
+        if (press != Press.NONE && pressPin != ClientPins.INVENTORY && !ClientPins.PINS.containsKey(pressPin)) {
+            cancelPress(); // the window was unpinned while you held it
+        }
         AbstractContainerScreenAccessor a = acc(s);
         int left = a.holomenus$getLeftPos();
         int top = a.holomenus$getTopPos();
@@ -328,10 +332,12 @@ public final class ScreenHandler {
         WindowLayout.Frame f = base;
         if (dragging) {
             // live preview: everything already moves to where it would be after dropping here
-            if (hoverZone != null) {
-                f = hoverZone.preview();
-            } else if (hoverUndock && undockPreview != null) {
-                f = undockPreview;
+            if (dragTarget != null) {
+                WindowLayout.Frame preview = WindowLayout.preview(s, iw, ih, pressPin, dragTarget);
+                targetOk = WindowLayout.landed(preview, pressPin, dragTarget);
+                if (targetOk) {
+                    f = preview;
+                }
             }
         }
         frame = f;
@@ -359,6 +365,11 @@ public final class ScreenHandler {
             return;
         }
 
+        if (f.activeKey != lastActiveKey) {
+            // the real window moves to another cell: start its slide from where it is now
+            ANIM.put(f.activeKey, new float[] {left, top});
+            lastActiveKey = f.activeKey;
+        }
         ANIM.keySet().retainAll(f.rects.keySet());
         for (Map.Entry<Long, int[]> e : f.rects.entrySet()) {
             int[] r = e.getValue();
@@ -604,7 +615,7 @@ public final class ScreenHandler {
         int[] p = (int[]) hit[1];
         double lx = mx - p[0] + w.x;
         double ly = my - p[1] + w.y;
-        if (WindowLayout.CELLS.containsKey(w.id) && w.inCloseButton(lx, ly)) {
+        if (WindowLayout.isDocked(w.id) && w.inCloseButton(lx, ly)) {
             g.renderTooltip(mc.font, Component.translatable("holomenus.unpin"), mx, my);
             return;
         }
@@ -621,7 +632,7 @@ public final class ScreenHandler {
         } else if (ly - w.y < TITLE_BAR || slot == null) {
             lines.add(tabTitle(s, w.id));
             lines.add(Component.translatable("holomenus.hint.open").withStyle(ChatFormatting.GRAY));
-            if (w.id != ClientPins.INVENTORY && WindowLayout.CELLS.containsKey(w.id)) {
+            if (w.id != ClientPins.INVENTORY && WindowLayout.isDocked(w.id)) {
                 lines.add(Component.translatable("holomenus.hint.drag_back").withStyle(ChatFormatting.GRAY));
             }
         }
@@ -630,36 +641,85 @@ public final class ScreenHandler {
         }
     }
 
+    /**
+     * While dragging: the three places a window can go, as plain labelled areas (left of the main window,
+     * right of it, the main window itself = back to tabs). The one under the cursor lights up, and the spot
+     * where the window will land gets a gold frame; red if there is no room there.
+     */
     private static void drawDrag(GuiGraphics g, AbstractContainerScreen<?> s, WindowLayout.Frame f) {
-        int pulse = (int) (0x40 + 0x18 * Math.sin(System.currentTimeMillis() / 140.0));
-        for (WindowLayout.Zone z : zones) {
-            int[] r = z.rect();
-            boolean hov = z == hoverZone;
-            g.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], hov ? (pulse << 24) | 0x90C8FF : 0x1CFFFFFF);
-            g.renderOutline(r[0], r[1], r[2], r[3], hov ? 0xFFFFFFFF : 0x70FFFFFF);
+        Minecraft mc = Minecraft.getInstance();
+        WindowLayout.Frame base = baseFrame != null ? baseFrame : f;
+        int[] m = base.mainRect;
+        int pulse = (int) (0x30 + 0x18 * Math.sin(System.currentTimeMillis() / 140.0));
+        WindowLayout.Side side = dragTarget != null ? dragTarget.side() : null;
+        boolean overTabs = dragTarget != null && side == null;
+        int good = (pulse << 24) | 0x90C8FF;
+        int bad = (pulse << 24) | 0xFF5050;
+
+        // left and right docks: the whole area beside the main window
+        int top = Math.max(13, m[1] - WindowLayout.TAB_SPACE);
+        int bottom = m[1] + m[3];
+        // keep clear of JEI / EMI at the screen edges
+        int reserve = Math.min(io.github.holomenus.Config.CLIENT.reservedSideSpace.get(), Math.max(0, m[0] - 40));
+        boolean ok = dragTarget == null || targetOk;
+        drawSideArea(g, mc, reserve, m[0] - WindowLayout.GAP, top, bottom, side == WindowLayout.Side.LEFT,
+                ok ? good : bad, Component.translatable("holomenus.dock.left"));
+        drawSideArea(g, mc, m[0] + m[2] + WindowLayout.GAP, s.width - reserve, top, bottom,
+                side == WindowLayout.Side.RIGHT, ok ? good : bad, Component.translatable("holomenus.dock.right"));
+
+        // the main window (and its tabs): back to the tabs
+        if (WindowLayout.isDocked(pressPin) || overTabs) {
+            int c = overTabs ? (pulse << 24) | 0xFFD070 : 0x10FFFFFF;
+            g.fill(m[0], top, m[0] + m[2], bottom, c);
+            g.renderOutline(m[0], top, m[2], bottom - top, overTabs ? 0xFFFFE0A0 : 0x40FFFFFF);
+            Component label = Component.translatable("holomenus.dock.tabs");
+            g.drawString(mc.font, label, m[0] + (m[2] - mc.font.width(label)) / 2, top - 11,
+                    overTabs ? 0xFFFFE0A0 : 0xA0FFFFFF, true);
         }
-        if (WindowLayout.CELLS.containsKey(pressPin)) {
-            WindowLayout.Frame base = baseFrame != null ? baseFrame : f;
-            int[] main = base.rects.get(WindowLayout.MAIN);
-            if (main == null) {
-                AbstractContainerScreenAccessor a = acc(s);
-                main = new int[] {a.holomenus$getLeftPos(), a.holomenus$getTopPos(),
-                        a.holomenus$getImageWidth(), a.holomenus$getImageHeight()};
+
+        // where it lands
+        if (dragTarget != null && targetOk) {
+            int[] r = f.rects.get(pressPin);
+            if (r != null && side != null) {
+                int[] p = pos(pressPin, r);
+                g.renderOutline(p[0] - 2, p[1] - 2, r[2] + 4, r[3] + 4, 0xFFFFD070);
+                g.renderOutline(p[0] - 1, p[1] - 1, r[2] + 2, r[3] + 2, 0xFFFFD070);
             }
-            int color = hoverUndock ? (pulse << 24) | 0xFFD070 : 0x14FFFFFF;
-            int ts = WindowLayout.TAB_SPACE;
-            g.fill(main[0], main[1] - ts, main[0] + main[2], main[1] + main[3], color);
-            g.renderOutline(main[0], main[1] - ts, main[2], main[3] + ts, hoverUndock ? 0xFFFFE0A0 : 0x50FFFFFF);
+            if (overTabs) {
+                for (WindowLayout.Tab t : f.tabs) {
+                    if (t.pinId() == pressPin) {
+                        g.renderOutline(t.x() - 1, t.y() - 1, WindowLayout.TAB_W + 2, WindowLayout.TAB_H + 2, 0xFFFFD070);
+                    }
+                }
+            }
         }
-        // ghost of the dragged window under the cursor
-        int gx = (int) curX - dragW / 2;
-        int gy = (int) curY - 7;
-        g.fill(gx, gy, gx + dragW, gy + dragH, 0x30FFFFFF);
-        g.renderOutline(gx, gy, dragW, dragH, 0xB0FFFFFF);
-        g.renderItem(ClientPins.icon(pressPin), gx + 4, gy + 3);
-        g.drawString(Minecraft.getInstance().font, tabTitle(s, pressPin), gx + 24, gy + 7, 0xFFFFFFFF, true);
-        g.drawString(Minecraft.getInstance().font, Component.translatable("holomenus.hint.cancel_drag"),
-                gx + 4, gy + dragH + 3, 0xFFB0B0B0, true);
+
+        // a small label that follows the cursor: what you are dragging, and how to cancel
+        Component title = tabTitle(s, pressPin);
+        int w = 24 + mc.font.width(title) + 4;
+        int gx = Math.min((int) curX + 8, s.width - w - 2);
+        int gy = Math.min((int) curY + 6, s.height - 34);
+        g.fill(gx, gy, gx + w, gy + 20, 0xC0101010);
+        g.renderOutline(gx, gy, w, 20, ok ? 0xB0FFFFFF : 0xFFFF6060);
+        g.renderItem(ClientPins.icon(pressPin), gx + 2, gy + 2);
+        g.drawString(mc.font, title, gx + 22, gy + 6, 0xFFFFFFFF, true);
+        Component hint = !ok
+                ? Component.translatable("holomenus.dock.no_room").withStyle(ChatFormatting.RED)
+                : Component.translatable("holomenus.hint.cancel_drag");
+        g.drawString(mc.font, hint, gx + 2, gy + 23, 0xFFB0B0B0, true);
+    }
+
+    private static void drawSideArea(GuiGraphics g, Minecraft mc, int x0, int x1, int y0, int y1, boolean hot,
+                                     int hotColor, Component label) {
+        if (x1 - x0 < 8) {
+            return;
+        }
+        g.fill(x0, y0, x1, y1, hot ? hotColor : 0x0CFFFFFF);
+        if (hot) {
+            g.renderOutline(x0, y0, x1 - x0, y1 - y0, 0x90FFFFFF);
+        }
+        int lx = x0 + (x1 - x0 - mc.font.width(label)) / 2;
+        g.drawString(mc.font, label, lx, y0 - 11, hot ? 0xFFFFFFFF : 0xA0FFFFFF, true);
     }
 
     private static void drawPinButton(GuiGraphics g, int[] r, boolean pinned, boolean hover) {
@@ -749,7 +809,7 @@ public final class ScreenHandler {
         int[] p = (int[]) hit[1];
         double lx = mx - p[0] + w.x;
         double ly = my - p[1] + w.y;
-        boolean docked = WindowLayout.CELLS.containsKey(w.id);
+        boolean docked = WindowLayout.isDocked(w.id);
         if (button == 0 && docked && w.inCloseButton(lx, ly)) {
             ClientPins.send(PinActionPayload.UNPIN, w.id);
             click();
@@ -840,34 +900,9 @@ public final class ScreenHandler {
                 dragW = w.width();
                 dragH = w.height();
             }
-            WindowLayout.Frame base = baseFrame != null ? baseFrame : f;
-            zones = WindowLayout.zones(base, pressPin, acc(s).holomenus$getImageWidth(), acc(s).holomenus$getImageHeight());
-            undockPreview = WindowLayout.CELLS.containsKey(pressPin)
-                    ? WindowLayout.simulate(base, pressPin, null,
-                            acc(s).holomenus$getImageWidth(), acc(s).holomenus$getImageHeight())
-                    : null;
         }
-        hoverZone = null;
-        hoverUndock = false;
-        if (WindowLayout.CELLS.containsKey(pressPin)) {
-            WindowLayout.Frame base = baseFrame != null ? baseFrame : f;
-            int[] main = base.rects.get(WindowLayout.MAIN);
-            if (main == null && s != null) {
-                AbstractContainerScreenAccessor a = acc(s);
-                main = new int[] {a.holomenus$getLeftPos(), a.holomenus$getTopPos(),
-                        a.holomenus$getImageWidth(), a.holomenus$getImageHeight()};
-            }
-            hoverUndock = main != null && in(new int[] {main[0], main[1] - WindowLayout.TAB_SPACE, main[2],
-                    main[3] + WindowLayout.TAB_SPACE}, curX, curY);
-        }
-        if (!hoverUndock) { // the main window always means "back to tabs", even if a preview zone overlaps it
-            for (WindowLayout.Zone z : zones) {
-                if (in(z.rect(), curX, curY)) {
-                    hoverZone = z;
-                    break;
-                }
-            }
-        }
+        WindowLayout.Frame base = baseFrame != null && baseFrame.screen == s ? baseFrame : f;
+        dragTarget = WindowLayout.targetAt(base, pressPin, curX, curY);
     }
 
     @SubscribeEvent
@@ -898,12 +933,12 @@ public final class ScreenHandler {
         consumedPress = false;
         event.setCanceled(true);
         if (dragging) {
-            if (hoverZone != null) {
-                WindowLayout.dock(pressPin, hoverZone.col(), hoverZone.row());
-                click();
-            } else if (hoverUndock) {
-                WindowLayout.undock(pressPin);
-                click();
+            if (dragTarget != null && targetOk) {
+                boolean change = dragTarget.side() != null || WindowLayout.isDocked(pressPin);
+                WindowLayout.apply(pressPin, dragTarget);
+                if (change) {
+                    click();
+                }
             }
         } else if (press == Press.TAB || press == Press.STATIC_TITLE) {
             boolean alreadyOpen = pressPin == ClientPins.INVENTORY
@@ -919,10 +954,8 @@ public final class ScreenHandler {
     private static void cancelPress() {
         press = Press.NONE;
         dragging = false;
-        zones = List.of();
-        hoverZone = null;
-        hoverUndock = false;
-        undockPreview = null;
+        dragTarget = null;
+        targetOk = false;
     }
 
     // ------------------------------------------------------------------ keyboard

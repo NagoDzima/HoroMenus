@@ -27,7 +27,7 @@
   "holomenus.configuration.panelOpacity": "Непрозорість панелей",
   "holomenus.configuration.sharePinnedWindows": "Показувати закріплені вікна",
   "holomenus.hint.open": "Клік — відкрити це вікно",
-  "holomenus.hint.drag": "Потягни — поставити поруч",
+  "holomenus.hint.drag": "Потягни вліво чи вправо — поставити поруч",
   "holomenus.hint.drag_back": "Перетягни заголовок на головне вікно — назад у вкладки",
   "holomenus.hint.take": "ЛКМ / ПКМ — взяти чи покласти (усе / половину)",
   "holomenus.hint.shift": "Shift+клік — одразу в інвентар",
@@ -41,5 +41,9 @@
   "holomenus.msg.unreachable": "%s поза досяжністю",
   "holomenus.msg.dimension": "Закріплені вікна відкріплено через зміну виміру",
   "holomenus.hint.keys": "Alt+%s або Ctrl+Tab — перемкнути вкладку",
-  "holomenus.hint.cancel_drag": "Esc / ПКМ — скасувати"
+  "holomenus.hint.cancel_drag": "Esc / ПКМ — скасувати",
+  "holomenus.dock.left": "◀ Ліворуч",
+  "holomenus.dock.right": "Праворуч ▶",
+  "holomenus.dock.tabs": "Назад у вкладки",
+  "holomenus.dock.no_room": "Тут немає місця"
 }

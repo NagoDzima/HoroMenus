@@ -4,27 +4,24 @@ import io.github.holomenus.Config;
 import io.github.holomenus.network.ActiveStatePayload;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.annotation.Nullable;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 
 /**
- * Grid layout of all visible windows, like window snapping in Windows.
- *
- * <p>Cell (0,0) is the MAIN cell: it holds the window you have open, with the other pinned windows
- * as creative-style tabs on top of it. A pinned window can be dragged out of the tabs into a free
- * cell next to any visible window ("docked"). The whole group is centred on screen; a cell is only
- * offered if the group still fits, leaving {@code reservedSideSpace} on both sides for JEI / EMI
- * when there is more than one column. That is what limits how many windows fit at a given GUI scale.
+ * Where every window of your own screen goes. Deliberately simple:
+ * <ul>
+ *   <li>the MAIN window in the middle, with the pinned windows as creative-style tabs on top of it;</li>
+ *   <li>a LEFT and a RIGHT dock next to it: each a column of pinned windows stacked top to bottom.</li>
+ * </ul>
+ * You choose a dock by dragging: left of the main window = left dock, right of it = right dock, onto it =
+ * back to the tabs. The whole group is centred on screen. If something does not fit right now (smaller
+ * screen, bigger window), it is shown as a tab for this frame only: your choice is never thrown away.
  */
 final class WindowLayout {
-    /** Key of the main cell (the pinned windows use their pin id, i.e. a block position). */
+    /** Key of the main window (the pinned windows use their pin id, i.e. a block position). */
     static final long MAIN = Long.MAX_VALUE;
     static final int GAP = 4;
     static final int TAB_SPACE = 22;
@@ -32,20 +29,34 @@ final class WindowLayout {
     static final int TAB_H = 20;
     static final int TAB_STEP = 26;
 
+    enum Side { LEFT, RIGHT }
+
+    /** Your docks, top to bottom. A pin is in at most one of them. */
+    static final List<Long> LEFT = new ArrayList<>();
+    static final List<Long> RIGHT = new ArrayList<>();
+
     /** What the main cell showed last time it held the open window (a pin id, INVENTORY, or NO_PIN). */
     static long lastMain = ActiveStatePayload.NO_PIN;
 
-    /** Docked windows: pin id -> {col, row}. Never (0,0). */
-    static final Map<Long, int[]> CELLS = new LinkedHashMap<>();
+    /**
+     * Where a dragged window would go: a dock and the window it goes in front of ({@code before} == null: at the
+     * bottom), or back to the tabs (side == null).
+     */
+    record Target(@Nullable Side side, @Nullable Long before) {
+        static final Target TABS = new Target(null, null);
+    }
 
-    record Item(long key, int w, int h, int col, int row) {}
+    private static void insert(List<Long> list, long pinId, @Nullable Long before) {
+        int i = before == null ? -1 : list.indexOf(before);
+        list.add(i < 0 ? list.size() : i, pinId);
+    }
 
     record Tab(long pinId, boolean selected, int x, int y) {}
 
     /** Everything computed for one frame of one screen. */
     static final class Frame {
         Screen screen;
-        List<Item> items = new ArrayList<>();
+        /** key -> {x, y, w, h}: MAIN and every docked window that is shown. */
         Map<Long, int[]> rects = new HashMap<>();
         /** Key whose rect the real (active) screen occupies. */
         long activeKey = MAIN;
@@ -53,42 +64,192 @@ final class WindowLayout {
         @Nullable PinnedWindow mainStatic;
         List<Tab> tabs = new ArrayList<>();
         boolean managed;
+        /** The docks as shown this frame (only what fits). */
+        List<Long> left = List.of();
+        List<Long> right = List.of();
+        /** {x, y, w, h} of the main window. */
+        int[] mainRect = new int[4];
     }
 
     private WindowLayout() {}
 
+    // ------------------------------------------------------------------ state
+
+    static boolean isDocked(long id) {
+        return LEFT.contains(id) || RIGHT.contains(id);
+    }
+
+    /** Puts the pin where the target says (a dock position, or back to the tabs). */
+    static void apply(long pinId, Target target) {
+        LEFT.remove(pinId);
+        RIGHT.remove(pinId);
+        if (target.side() != null) {
+            insert(target.side() == Side.LEFT ? LEFT : RIGHT, pinId, target.before());
+        }
+    }
+
+    static void clear() {
+        lastMain = ActiveStatePayload.NO_PIN;
+        LEFT.clear();
+        RIGHT.clear();
+    }
+
     // ------------------------------------------------------------------ build
 
+    /** The layout as it is. */
     static Frame build(Screen screen, int activeW, int activeH) {
+        return build(screen, activeW, activeH, 0L, null, true);
+    }
+
+    /** The layout if {@code pinId} were moved to {@code target} (live preview while dragging); nothing changes. */
+    static Frame preview(Screen screen, int activeW, int activeH, long pinId, Target target) {
+        return build(screen, activeW, activeH, pinId, target, false);
+    }
+
+    private static Frame build(Screen screen, int activeW, int activeH, long movePin, @Nullable Target move,
+                               boolean commit) {
+        Map<Long, PinnedWindow> pins = ClientPins.PINS;
+        LEFT.removeIf(id -> !pins.containsKey(id));
+        RIGHT.removeIf(id -> !pins.containsKey(id));
+
         Frame f = new Frame();
         f.screen = screen;
-        Map<Long, PinnedWindow> pins = ClientPins.PINS;
         f.managed = !pins.isEmpty();
-        CELLS.keySet().removeIf(id -> !pins.containsKey(id));
 
-        for (int attempt = 0; attempt < 32; attempt++) {
-            fill(f, activeW, activeH);
-            if (fits(f.items, screen.width, screen.height, !f.tabs.isEmpty()) || CELLS.isEmpty()) {
-                break;
+        // the docks we want to show this frame (a copy: the user's choice is never changed here)
+        List<Long> left = new ArrayList<>(LEFT);
+        List<Long> right = new ArrayList<>(RIGHT);
+        if (move != null) {
+            left.remove(movePin);
+            right.remove(movePin);
+            if (move.side() != null) {
+                insert(move.side() == Side.LEFT ? left : right, movePin, move.before());
             }
-            // screen got smaller (resize / GUI scale): send the last docked window back to the tabs
-            Long last = null;
-            for (Long id : CELLS.keySet()) {
-                last = id;
-            }
-            CELLS.remove(last);
         }
-        f.rects = compute(f.items, screen.width, screen.height, !f.tabs.isEmpty());
+        // only windows we can actually draw
+        left.removeIf(id -> !drawable(id));
+        right.removeIf(id -> !drawable(id));
+
+        boolean activeIsInventory = screen instanceof InventoryScreen;
+        // the inventory never belongs to a pin, even if the server has not told us yet that the old one closed
+        long activePin = activeIsInventory ? ActiveStatePayload.NO_PIN : ClientPins.activePinId;
+
+        // What does not fit is shown as a tab this frame. A window being dragged in is the first to go
+        // (so the preview says "no room" instead of pushing another window out); then the last window of
+        // the taller column.
+        if (move != null && move.side() != null && !fits(screen, left, right, activePin, activeW, activeH)) {
+            left.remove(movePin);
+            right.remove(movePin);
+        }
+        for (int guard = 0; guard < 64 && !fits(screen, left, right, activePin, activeW, activeH); guard++) {
+            boolean fromRight = !right.isEmpty()
+                    && (left.isEmpty() || height(right, activePin, activeW, activeH)
+                            >= height(left, activePin, activeW, activeH));
+            List<Long> from = fromRight ? right : left;
+            from.remove(from.size() - 1);
+        }
+        f.left = left;
+        f.right = right;
+        boolean activeDocked = activePin != ActiveStatePayload.NO_PIN
+                && (left.contains(activePin) || right.contains(activePin));
+
+        // 1) what the main cell shows, and which tab is selected
+        long selected;
+        int mainW;
+        int mainH;
+        if (!activeDocked) {
+            f.activeKey = MAIN;
+            mainW = activeW;
+            mainH = activeH;
+            if (activeIsInventory) {
+                if (commit) {
+                    lastMain = ClientPins.INVENTORY;
+                }
+                selected = ClientPins.INVENTORY;
+            } else {
+                if (commit && ClientPins.confirmed) { // not while we still wait to hear which window this is
+                    lastMain = pins.containsKey(activePin) ? activePin : ActiveStatePayload.NO_PIN;
+                }
+                selected = ClientPins.pinnable ? activePin : ActiveStatePayload.NO_PIN;
+            }
+        } else {
+            // the open window is docked: the main cell keeps showing what it showed before
+            f.activeKey = activePin;
+            PinnedWindow main = mainStatic(left, right, activePin);
+            f.mainStatic = main;
+            selected = main.id;
+            mainW = main.width();
+            mainH = main.height();
+        }
+
+        // 2) tabs in a stable order: inventory, then pins in the order they were pinned (those not docked),
+        //    then (at the end) the open block if it is not pinned yet
+        f.tabs.add(new Tab(ClientPins.INVENTORY, selected == ClientPins.INVENTORY, 0, 0));
+        for (PinnedWindow w : pins.values()) {
+            if (!left.contains(w.id) && !right.contains(w.id) && w.layout != null) {
+                f.tabs.add(new Tab(w.id, w.id == selected, 0, 0));
+            }
+        }
+        if (selected != ActiveStatePayload.NO_PIN && selected != ClientPins.INVENTORY && !pins.containsKey(selected)) {
+            f.tabs.add(new Tab(selected, true, 0, 0));
+        }
+        if (pins.isEmpty()) {
+            f.tabs.clear(); // nothing pinned: plain vanilla look
+        }
+
+        // 3) geometry: [left column] gap [main] gap [right column], centred as a group
+        int lw = width(left, activePin, activeW);
+        int rw = width(right, activePin, activeW);
+        int total = mainW + (lw > 0 ? lw + GAP : 0) + (rw > 0 ? rw + GAP : 0);
+        int x0 = (screen.width - total) / 2;
+        int top = f.tabs.isEmpty() ? 2 : TAB_SPACE;
+        int mainX = x0 + (lw > 0 ? lw + GAP : 0);
+        int mainY = Math.max(top, (screen.height - mainH) / 2);
+        f.mainRect = new int[] {mainX, mainY, mainW, mainH};
+        f.rects.put(MAIN, f.mainRect);
+        int centreY = mainY + mainH / 2;
+        placeColumn(f, left, activePin, activeW, activeH, mainX - GAP, true, centreY, screen.height);
+        placeColumn(f, right, activePin, activeW, activeH, mainX + mainW + GAP, false, centreY, screen.height);
         placeTabs(f);
         return f;
     }
 
-    private static void placeTabs(Frame f) {
-        int[] main = f.rects.get(MAIN);
-        if (main == null) {
-            f.tabs = new ArrayList<>();
+    /** What the main cell shows while the open window is docked: the window it showed before, or your inventory. */
+    private static PinnedWindow mainStatic(List<Long> left, List<Long> right, long activePin) {
+        PinnedWindow remembered = ClientPins.PINS.get(lastMain);
+        if (lastMain != ClientPins.INVENTORY && remembered != null && remembered.layout != null
+                && !left.contains(lastMain) && !right.contains(lastMain) && lastMain != activePin) {
+            return remembered;
+        }
+        return ClientPins.inventoryWindow(); // nothing better: your inventory, never an empty hole
+    }
+
+    private static boolean drawable(long id) {
+        if (id == ClientPins.activePinId) {
+            return true;
+        }
+        PinnedWindow w = ClientPins.PINS.get(id);
+        return w != null && w.layout != null;
+    }
+
+    /** Stacks a column next to the main window, centred on its middle; windows hug the main window's side. */
+    private static void placeColumn(Frame f, List<Long> ids, long activePin, int activeW, int activeH, int edgeX,
+                                    boolean leftSide, int centreY, int screenH) {
+        if (ids.isEmpty()) {
             return;
         }
+        int h = height(ids, activePin, activeW, activeH);
+        int y = Math.max(2, Math.min(centreY - h / 2, screenH - h - 2));
+        for (long id : ids) {
+            int[] size = size(id, activePin, activeW, activeH);
+            int x = leftSide ? edgeX - size[0] : edgeX;
+            f.rects.put(id, new int[] {x, y, size[0], size[1]});
+            y += size[1] + GAP;
+        }
+    }
+
+    private static void placeTabs(Frame f) {
+        int[] main = f.mainRect;
         List<Tab> placed = new ArrayList<>();
         // the row may run past the window edge (like the creative inventory), up to the screen edge
         int max = Math.max(1, (f.screen.width - main[0] - 4) / TAB_STEP);
@@ -107,255 +268,89 @@ final class WindowLayout {
         f.tabs = placed;
     }
 
-    /**
-     * What the screen would look like if {@code pinId} were docked at (col,row), or undocked when col is null.
-     * Returns null if that does not fit. Nothing is changed.
-     */
-    @Nullable
-    static Frame simulate(Frame current, long pinId, @Nullable int[] cell, int activeW, int activeH) {
-        Map<Long, int[]> backup = new LinkedHashMap<>();
-        for (Map.Entry<Long, int[]> e : CELLS.entrySet()) {
-            backup.put(e.getKey(), e.getValue().clone());
+    // ------------------------------------------------------------------ sizes
+
+    private static int[] size(long id, long activePin, int activeW, int activeH) {
+        if (id == activePin) {
+            return new int[] {activeW, activeH};
         }
-        long backupMain = lastMain;
-        try {
-            CELLS.remove(pinId);
-            if (cell != null) {
-                CELLS.put(pinId, cell.clone());
-            }
-            Frame f = new Frame();
-            f.screen = current.screen;
-            f.managed = true;
-            fill(f, activeW, activeH);
-            if (!fits(f.items, f.screen.width, f.screen.height, !f.tabs.isEmpty())) {
-                return null;
-            }
-            f.rects = compute(f.items, f.screen.width, f.screen.height, !f.tabs.isEmpty());
-            placeTabs(f);
-            return f;
-        } finally {
-            CELLS.clear();
-            CELLS.putAll(backup);
-            lastMain = backupMain;
-        }
+        PinnedWindow w = ClientPins.PINS.get(id);
+        return w != null ? new int[] {w.width(), w.height()} : new int[] {176, 166};
     }
 
-    private static void fill(Frame f, int activeW, int activeH) {
-        f.items = new ArrayList<>();
-        f.tabs = new ArrayList<>();
-        f.mainStatic = null;
-        Map<Long, PinnedWindow> pins = ClientPins.PINS;
-        boolean activeIsInventory = f.screen instanceof InventoryScreen;
-        // the inventory never belongs to a pin, even if the server has not told us yet that the old one closed
-        long activePin = activeIsInventory ? ActiveStatePayload.NO_PIN : ClientPins.activePinId;
-        boolean activeDocked = activePin != ActiveStatePayload.NO_PIN && CELLS.containsKey(activePin);
-
-        // 1) what the main cell shows, and which tab is selected
-        long selected;
-        if (!activeDocked) {
-            f.activeKey = MAIN;
-            f.items.add(new Item(MAIN, activeW, activeH, 0, 0));
-            if (activeIsInventory) {
-                lastMain = ClientPins.INVENTORY;
-                selected = ClientPins.INVENTORY;
-            } else {
-                if (ClientPins.confirmed) { // not while we still wait to hear which window this is
-                    lastMain = pins.containsKey(activePin) ? activePin : ActiveStatePayload.NO_PIN;
-                }
-                selected = ClientPins.pinnable ? activePin : ActiveStatePayload.NO_PIN;
-            }
-        } else {
-            // the open window is docked elsewhere: the main cell keeps showing what it showed before
-            f.activeKey = activePin;
-            PinnedWindow main = null;
-            PinnedWindow remembered = pins.get(lastMain);
-            if (lastMain != ClientPins.INVENTORY && remembered != null && remembered.layout != null
-                    && !CELLS.containsKey(lastMain) && lastMain != activePin) {
-                main = remembered;
-            }
-            if (main == null) {
-                main = ClientPins.inventoryWindow(); // nothing better: your inventory, never an empty hole
-            }
-            f.mainStatic = main;
-            selected = main.id;
-            f.items.add(new Item(MAIN, main.width(), main.height(), 0, 0));
+    private static int width(List<Long> ids, long activePin, int activeW) {
+        int w = 0;
+        for (long id : ids) {
+            w = Math.max(w, size(id, activePin, activeW, 0)[0]);
         }
-
-        // 2) tabs in a stable order: inventory, then pins in the order they were pinned,
-        //    then (at the end) the open block if it is not pinned yet
-        f.tabs.add(new Tab(ClientPins.INVENTORY, selected == ClientPins.INVENTORY, 0, 0));
-        for (PinnedWindow w : pins.values()) {
-            if (!CELLS.containsKey(w.id) && w.layout != null) {
-                f.tabs.add(new Tab(w.id, w.id == selected, 0, 0));
-            }
-        }
-        if (selected != ActiveStatePayload.NO_PIN && selected != ClientPins.INVENTORY && !pins.containsKey(selected)) {
-            f.tabs.add(new Tab(selected, true, 0, 0));
-        }
-
-        // 3) docked windows
-        for (Map.Entry<Long, int[]> e : CELLS.entrySet()) {
-            long id = e.getKey();
-            int[] cell = e.getValue();
-            if (id == activePin) {
-                f.items.add(new Item(id, activeW, activeH, cell[0], cell[1]));
-            } else {
-                PinnedWindow w = pins.get(id);
-                if (w != null && w.layout != null) {
-                    f.items.add(new Item(id, w.width(), w.height(), cell[0], cell[1]));
-                }
-            }
-        }
-        if (pins.isEmpty()) {
-            f.tabs.clear(); // nothing pinned: plain vanilla look
-        }
+        return w;
     }
 
-    // ------------------------------------------------------------------ geometry
-
-    /** Places every item: columns as wide as their widest window, rows as tall as their tallest, group centred. */
-    static Map<Long, int[]> compute(List<Item> items, int screenW, int screenH, boolean tabs) {
-        Map<Long, int[]> out = new HashMap<>();
-        if (items.isEmpty()) {
-            return out;
+    private static int height(List<Long> ids, long activePin, int activeW, int activeH) {
+        int h = 0;
+        for (long id : ids) {
+            h += size(id, activePin, activeW, activeH)[1];
         }
-        int minC = Integer.MAX_VALUE, maxC = Integer.MIN_VALUE, minR = Integer.MAX_VALUE, maxR = Integer.MIN_VALUE;
-        for (Item it : items) {
-            minC = Math.min(minC, it.col());
-            maxC = Math.max(maxC, it.col());
-            minR = Math.min(minR, it.row());
-            maxR = Math.max(maxR, it.row());
-        }
-        int[] colW = new int[maxC - minC + 1];
-        int[] rowH = new int[maxR - minR + 1];
-        for (Item it : items) {
-            colW[it.col() - minC] = Math.max(colW[it.col() - minC], it.w());
-            rowH[it.row() - minR] = Math.max(rowH[it.row() - minR], it.h());
-        }
-        int[] colX = new int[colW.length];
-        int[] rowY = new int[rowH.length];
-        int totalW = offsets(colW, colX);
-        int totalH = offsets(rowH, rowY);
-
-        int top = tabs ? TAB_SPACE : 2;
-        int x0 = (screenW - totalW) / 2;
-        int y0 = Math.max(top, (screenH - totalH) / 2);
-        for (Item it : items) {
-            int c = it.col() - minC;
-            int r = it.row() - minR;
-            int x = x0 + colX[c] + (colW[c] - it.w()) / 2;
-            int y = y0 + rowY[r] + (rowH[r] - it.h()) / 2;
-            out.put(it.key(), new int[] {x, y, it.w(), it.h()});
-        }
-        return out;
+        return ids.isEmpty() ? 0 : h + GAP * (ids.size() - 1);
     }
 
-    private static int offsets(int[] sizes, int[] pos) {
-        int cursor = 0;
-        boolean first = true;
-        for (int i = 0; i < sizes.length; i++) {
-            if (sizes[i] == 0) {
-                pos[i] = cursor;
-                continue;
-            }
-            if (!first) {
-                cursor += GAP;
-            }
-            pos[i] = cursor;
-            cursor += sizes[i];
-            first = false;
-        }
-        return cursor;
-    }
-
-    static boolean fits(List<Item> items, int screenW, int screenH, boolean tabs) {
-        if (items.size() <= 1) {
+    /** Does it all fit, leaving reservedSideSpace on both sides for JEI / EMI when anything is docked? */
+    private static boolean fits(Screen screen, List<Long> left, List<Long> right, long activePin,
+                                int activeW, int activeH) {
+        if (left.isEmpty() && right.isEmpty()) {
             return true;
         }
-        Set<Integer> cols = new HashSet<>();
-        Map<Integer, Integer> colW = new HashMap<>();
-        Map<Integer, Integer> rowH = new HashMap<>();
-        for (Item it : items) {
-            cols.add(it.col());
-            colW.merge(it.col(), it.w(), Math::max);
-            rowH.merge(it.row(), it.h(), Math::max);
+        boolean activeDocked = activePin != ActiveStatePayload.NO_PIN
+                && (left.contains(activePin) || right.contains(activePin));
+        int mainW = activeDocked ? mainStatic(left, right, activePin).width() : activeW;
+        int lw = width(left, activePin, activeW);
+        int rw = width(right, activePin, activeW);
+        int total = mainW + (lw > 0 ? lw + GAP : 0) + (rw > 0 ? rw + GAP : 0);
+        int reserve = Config.CLIENT.reservedSideSpace.get();
+        if (total > screen.width - 2 * reserve) {
+            return false;
         }
-        int totalW = colW.values().stream().mapToInt(Integer::intValue).sum() + GAP * (colW.size() - 1);
-        int totalH = rowH.values().stream().mapToInt(Integer::intValue).sum() + GAP * (rowH.size() - 1);
-        int reserve = cols.size() > 1 ? Config.CLIENT.reservedSideSpace.get() : 0;
-        return totalW <= screenW - 2 * reserve && totalH + (tabs ? TAB_SPACE : 2) <= screenH - 2;
+        int maxH = screen.height - 4;
+        return height(left, activePin, activeW, activeH) <= maxH && height(right, activePin, activeW, activeH) <= maxH;
     }
 
-    // ------------------------------------------------------------------ snapping
+    // ------------------------------------------------------------------ drag targets
 
-    /** A free cell the dragged window could snap to: where it lands, and how every window would look then. */
-    record Zone(int col, int row, int[] rect, Frame preview) {}
-
-    /** All free cells next to a visible window where {@code pinId} could go while everything still fits. */
-    static List<Zone> zones(Frame f, long pinId, int activeW, int activeH) {
-        Set<Long> occupied = new HashSet<>();
-        List<int[]> sources = new ArrayList<>();
-        for (Item it : f.items) {
-            if (it.key() == pinId) {
-                continue; // its current spot becomes free
-            }
-            occupied.add(cellKey(it.col(), it.row()));
-            sources.add(new int[] {it.col(), it.row()});
+    /**
+     * Where a window dragged to (mx, my) would go: left of the main window = left dock, right of it = right
+     * dock, on it (or on its tabs) = back to the tabs. In a dock, the position follows the cursor height.
+     */
+    static Target targetAt(Frame base, long pinId, double mx, double my) {
+        int[] m = base.mainRect;
+        if (mx >= m[0] && mx < m[0] + m[2]) {
+            return Target.TABS;
         }
-        occupied.add(cellKey(0, 0)); // the main cell is reserved for the tabbed window
-        if (sources.isEmpty()) {
-            sources.add(new int[] {0, 0});
-        }
-        List<Zone> out = new ArrayList<>();
-        Set<Long> seen = new HashSet<>();
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int[] s : sources) {
-            for (int[] d : dirs) {
-                int c = s[0] + d[0];
-                int r = s[1] + d[1];
-                long k = cellKey(c, r);
-                // no rows above the main one: that is where the tabs live
-                if (r < 0 || occupied.contains(k) || !seen.add(k)) {
-                    continue;
-                }
-                Frame preview = simulate(f, pinId, new int[] {c, r}, activeW, activeH);
-                if (preview == null) {
-                    continue;
-                }
-                int[] rect = preview.rects.get(pinId);
-                if (rect != null) {
-                    out.add(new Zone(c, r, rect, preview));
-                }
+        // the tab row may run past the window's right edge: that is still "the tabs"
+        if (mx >= m[0] && my >= m[1] - TAB_SPACE && my < m[1] && !base.tabs.isEmpty()) {
+            Tab last = base.tabs.get(base.tabs.size() - 1);
+            if (mx < last.x() + TAB_W) {
+                return Target.TABS;
             }
         }
-        return out;
-    }
-
-    private static long cellKey(int c, int r) {
-        return ((long) c << 32) ^ (r & 0xffffffffL);
-    }
-
-    static void dock(long pinId, int col, int row) {
-        CELLS.remove(pinId);
-        CELLS.put(pinId, new int[] {col, row});
-    }
-
-    static void undock(long pinId) {
-        CELLS.remove(pinId);
-    }
-
-    static void clear() {
-        lastMain = ActiveStatePayload.NO_PIN;
-        CELLS.clear();
-    }
-
-    /** Drops cells that no longer have a pin. */
-    static void prune() {
-        Iterator<Long> it = CELLS.keySet().iterator();
-        while (it.hasNext()) {
-            if (!ClientPins.PINS.containsKey(it.next())) {
-                it.remove();
+        Side side = mx < m[0] ? Side.LEFT : Side.RIGHT;
+        List<Long> column = side == Side.LEFT ? base.left : base.right;
+        for (long id : column) {
+            if (id == pinId) {
+                continue;
+            }
+            int[] r = base.rects.get(id);
+            if (r != null && my < r[1] + r[3] / 2.0) {
+                return new Target(side, id); // goes in front of the first window whose middle is below the cursor
             }
         }
+        return new Target(side, null);
+    }
+
+    /** Did the preview really put the pin where the target says (false = no room there)? */
+    static boolean landed(Frame preview, long pinId, Target target) {
+        if (target.side() == null) {
+            return true;
+        }
+        return (target.side() == Side.LEFT ? preview.left : preview.right).contains(pinId);
     }
 }

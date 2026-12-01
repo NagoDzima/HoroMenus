@@ -27,7 +27,7 @@
 ## Збірка
 - Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
   `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=holomenus`,
-  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.7.2`, `mod_group_id=io.github.holomenus`.
+  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.8.0`, `mod_group_id=io.github.holomenus`.
 - `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
   залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
   `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
@@ -154,4 +154,13 @@
   логотип `holomenus_logo.png` (logoFile у mods.toml). Арт — проєкт Pixelwright «Holo Menus - harvest theme»
   (prj_d3172e8a2a8c0dac), фінальний логотип — спрайт `logo_profile`.
 - 0.7.2 у грі ще НЕ перевірена.
+
+## Стан на 0.8.0 (2026-12-01)
+- `WindowLayout` переписано: замість сітки `CELLS` — два доки `LEFT`/`RIGHT` (колонки зверху вниз) поруч із MAIN.
+  `build()` не змінює вибір гравця (що не влазить — вкладка на цей кадр). Перетягування: `targetAt()` за x курсора
+  (ліворуч / праворуч / на головному вікні чи рядку вкладок = вкладки), `Target(side, before)` — вставка перед вікном,
+  `preview()` + `landed()` для живого перегляду й «немає місця», `apply()` на відпусканні.
+- Workflow `.github/workflows/publish.yml` публікує на Modrinth (секрет `MODRINTH_TOKEN`, змінна `MODRINTH_PROJECT_ID`)
+  кожну нову `mod_version` після пушу в main. Закомічено локально, ще НЕ запушено.
+- 0.8.0 у грі ще НЕ перевірена.
 

@@ -27,7 +27,7 @@
   "holomenus.configuration.panelOpacity": "Panel opacity",
   "holomenus.configuration.sharePinnedWindows": "Share pinned windows",
   "holomenus.hint.open": "Click: open this window",
-  "holomenus.hint.drag": "Drag: place it next to the window",
+  "holomenus.hint.drag": "Drag left or right: dock it next to the window",
   "holomenus.hint.drag_back": "Drag the title onto the main window: back to tabs",
   "holomenus.hint.take": "LMB / RMB: take or put (all / half)",
   "holomenus.hint.shift": "Shift+click: straight into your inventory",
@@ -41,5 +41,9 @@
   "holomenus.msg.unreachable": "%s is out of reach",
   "holomenus.msg.dimension": "Pinned windows were unpinned: you changed dimension",
   "holomenus.hint.keys": "Alt+%s or Ctrl+Tab: switch tabs",
-  "holomenus.hint.cancel_drag": "Esc / RMB: cancel"
+  "holomenus.hint.cancel_drag": "Esc / RMB: cancel",
+  "holomenus.dock.left": "◀ Dock left",
+  "holomenus.dock.right": "Dock right ▶",
+  "holomenus.dock.tabs": "Back to tabs",
+  "holomenus.dock.no_room": "No room here"
 }
