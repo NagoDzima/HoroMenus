@@ -120,12 +120,20 @@ public final class ScreenHandler {
         if (dx == 0 && dy == 0) {
             return;
         }
-        if (latePaint(s) && !OwoMover.shift(s, dx, dy)) {
+        boolean owo = latePaint(s);
+        if (owo && !OwoMover.available(s)) {
             return; // an owo-lib panel we cannot move: leave the whole window where it is
         }
         AbstractContainerScreenAccessor a = acc(s);
         a.holomenus$setLeftPos(a.holomenus$getLeftPos() + dx);
         a.holomenus$setTopPos(a.holomenus$getTopPos() + dy);
+        // owo puts its slots back relative to leftPos while it lays the panel out again, so leftPos must
+        // already be the new one here (the other order moved those slots twice)
+        if (owo && !OwoMover.shift(s, dx, dy)) {
+            a.holomenus$setLeftPos(a.holomenus$getLeftPos() - dx);
+            a.holomenus$setTopPos(a.holomenus$getTopPos() - dy);
+            return;
+        }
         for (GuiEventListener child : s.children()) {
             if (child instanceof AbstractWidget widget) {
                 widget.setX(widget.getX() + dx);
@@ -477,6 +485,11 @@ public final class ScreenHandler {
                 g.drawString(mc.font, "x", w.width() - 10, 4, overClose ? 0xFFAA0000 : TEXT, false);
             }
             g.pose().popPose();
+            if (w.id == ClientPins.INVENTORY && mc.player != null && w.layout.kind == Layout.Kind.INVENTORY) {
+                // the read-only inventory shows you, like the real one (instead of an empty black box)
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, p[0] + 26, p[1] + 8, p[0] + 75, p[1] + 78,
+                        30, 0.0625f, mx, my, mc.player);
+            }
             if (hover) {
                 g.renderOutline(p[0] - 1, p[1] - 1, w.width() + 2, w.height() + 2, 0xFFFFFFFF);
             }
