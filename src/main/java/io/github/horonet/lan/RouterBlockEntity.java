@@ -89,6 +89,14 @@ public class RouterBlockEntity extends BlockEntity {
     private final List<BlockPos> repeaters = new ArrayList<>();
     private boolean dhcp;
     private boolean dns;
+    /** The subnet set by the owner ("192.168.1"); empty = the router's own default. */
+    private String subnet = "";
+    /** Where the router looks for its servers (last part of the address); 0 = none set. */
+    private int dhcpIp;
+    private int dnsIp;
+    /** The servers found at those addresses in the coverage (computed by scan). */
+    @Nullable private BlockPos dhcpNode;
+    @Nullable private BlockPos dnsNode;
     /** Changes whenever the set of devices changes: open terminals built from an older set close. */
     private int revision;
     private int tick;
@@ -206,8 +214,11 @@ public class RouterBlockEntity extends BlockEntity {
             }
         }
         // 2) services
-        dhcp = anyInside(sl, NetIndex.Kind.DHCP);
-        dns = anyInside(sl, NetIndex.Kind.DNS);
+        // a server only counts when the router is told its address, it really has that address, and it is on
+        dhcpNode = service(sl, NetIndex.Kind.DHCP, dhcpIp);
+        dnsNode = service(sl, NetIndex.Kind.DNS, dnsIp);
+        dhcp = dhcpNode != null;
+        dns = dnsNode != null;
 
         // 3) devices: every block entity with an item storage in the coverage (loaded chunks only)
         int maxDevices = Config.SERVER.maxDevices.get();
@@ -268,10 +279,10 @@ public class RouterBlockEntity extends BlockEntity {
                 && sl.isLoaded(d.pos) && sl.hasChunk(d.pos.getX() >> 4, d.pos.getZ() >> 4));
 
         // 4) DHCP: addresses for new devices
-        if (dhcp) {
+        if (dhcp && sl.getBlockEntity(dhcpNode) instanceof NetNodeBlockEntity server) {
             for (Device d : devices.values()) {
                 if (d.ip == 0 && d.include) {
-                    int ip = freeIp();
+                    int ip = freeIp(server.poolStart, server.poolEnd);
                     if (ip > 0) {
                         d.ip = ip;
                         changed = true;
@@ -299,9 +310,49 @@ public class RouterBlockEntity extends BlockEntity {
         return true;
     }
 
-    private boolean anyInside(ServerLevel sl, NetIndex.Kind kind) {
+    /** The server of this kind in the coverage that has the given address (and, for DHCP, is switched on). */
+    @Nullable
+    private BlockPos service(ServerLevel sl, NetIndex.Kind kind, int ip) {
+        if (ip <= 0) {
+            return null;
+        }
         for (BlockPos p : NetIndex.get(sl, kind)) {
-            if (covers(p)) {
+            if (covers(p) && sl.getBlockEntity(p) instanceof NetNodeBlockEntity n && n.ip == ip
+                    && (kind != NetIndex.Kind.DHCP || n.enabled)) {
+                return p.immutable();
+            }
+        }
+        return null;
+    }
+
+    /** DHCP / DNS servers standing in the coverage (for address checks and the screens). */
+    public java.util.List<NetNodeBlockEntity> servers() {
+        java.util.List<NetNodeBlockEntity> out = new ArrayList<>();
+        if (!(level instanceof ServerLevel sl)) {
+            return out;
+        }
+        for (NetIndex.Kind k : new NetIndex.Kind[] {NetIndex.Kind.DHCP, NetIndex.Kind.DNS}) {
+            for (BlockPos p : NetIndex.get(sl, k)) {
+                if (covers(p) && sl.getBlockEntity(p) instanceof NetNodeBlockEntity n) {
+                    out.add(n);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Is this address taken by the router (.1), a server or a device (other than {@code except})? */
+    public boolean ipTaken(int ip, @Nullable Object except) {
+        if (ip == 1) {
+            return true;
+        }
+        for (Device d : devices.values()) {
+            if (d != except && d.ip == ip) {
+                return true;
+            }
+        }
+        for (NetNodeBlockEntity n : servers()) {
+            if (n != except && n.ip == ip) {
                 return true;
             }
         }
@@ -349,13 +400,10 @@ public class RouterBlockEntity extends BlockEntity {
         return n;
     }
 
-    private int freeIp() {
-        Set<Integer> used = new HashSet<>();
-        for (Device d : devices.values()) {
-            used.add(d.ip);
-        }
-        for (int ip = FIRST_DEVICE_IP; ip <= 254; ip++) {
-            if (!used.contains(ip)) {
+    /** The first free address of the DHCP pool. */
+    private int freeIp(int from, int to) {
+        for (int ip = Math.max(2, from); ip <= Math.min(254, to); ip++) {
+            if (!ipTaken(ip, null)) {
                 return ip;
             }
         }
@@ -366,6 +414,9 @@ public class RouterBlockEntity extends BlockEntity {
 
     /** The first three parts of the subnet (10.a.b), stable for this router's position. */
     public String subnet() {
+        if (!subnet.isEmpty()) {
+            return subnet;
+        }
         int h = worldPosition.hashCode();
         return "10." + (Math.floorMod(h >> 8, 250) + 1) + "." + (Math.floorMod(h, 250) + 1);
     }
@@ -444,7 +495,65 @@ public class RouterBlockEntity extends BlockEntity {
 
     /** The name shown for a device: its DNS name when there is a DNS server, otherwise its address. */
     public String label(Device d) {
-        return dns ? d.host : address(d.ip);
+        String name = dnsName(d.ip);
+        return name != null ? name : address(d.ip);
+    }
+
+    /** The DNS name of an address, when the network has a working DNS server with a record for it. */
+    @Nullable
+    public String dnsName(int ip) {
+        if (dns && ip > 0 && level != null && dnsNode != null
+                && level.getBlockEntity(dnsNode) instanceof NetNodeBlockEntity n) {
+            return n.records.get(ip);
+        }
+        return null;
+    }
+
+    /** A suggested name for a device (used by the DNS screen). */
+    public String suggestedName(Device d) {
+        return d.host;
+    }
+
+    public int dhcpIp() {
+        return dhcpIp;
+    }
+
+    public int dnsIp() {
+        return dnsIp;
+    }
+
+    /** 0 = no address set, 1 = no (working) server at that address, 2 = working. */
+    public int dhcpState() {
+        return dhcpIp <= 0 ? 0 : dhcp ? 2 : 1;
+    }
+
+    public int dnsState() {
+        return dnsIp <= 0 ? 0 : dns ? 2 : 1;
+    }
+
+    /** Sets the subnet ("192.168.1"); false if it is not three numbers 0-255. */
+    boolean setSubnet(String s) {
+        if (!s.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}")) {
+            return false;
+        }
+        for (String part : s.split("\\.")) {
+            if (Integer.parseInt(part) > 255) {
+                return false;
+            }
+        }
+        subnet = s;
+        setChanged();
+        return true;
+    }
+
+    void setDhcpIp(int ip) {
+        dhcpIp = ip >= 2 && ip <= 254 ? ip : 0;
+        setChanged();
+    }
+
+    void setDnsIp(int ip) {
+        dnsIp = ip >= 2 && ip <= 254 ? ip : 0;
+        setChanged();
     }
 
     // ------------------------------------------------------------------ edits (validated by NetActions)
@@ -466,10 +575,8 @@ public class RouterBlockEntity extends BlockEntity {
         if (d.ip == ip) {
             return true;
         }
-        for (Device o : devices.values()) {
-            if (o != d && ip != 0 && o.ip == ip) {
-                return false; // already taken
-            }
+        if (ip != 0 && ipTaken(ip, d)) {
+            return false; // already taken (router .1, a server or another device)
         }
         d.ip = ip;
         revision++;
@@ -555,6 +662,9 @@ public class RouterBlockEntity extends BlockEntity {
             reps[i] = repeaters.get(i).asLong();
         }
         tag.putLongArray("repeaters", reps);
+        tag.putString("subnet", subnet);
+        tag.putInt("dhcpIp", dhcpIp);
+        tag.putInt("dnsIp", dnsIp);
     }
 
     @Override
@@ -594,6 +704,14 @@ public class RouterBlockEntity extends BlockEntity {
             d.rank = Math.max(0, Math.min(255, t.getInt("rank")));
             devices.put(p.asLong(), d);
         }
+        subnet = tag.getString("subnet");
+        if (!subnet.isEmpty() && !subnet.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}")) {
+            subnet = "";
+        }
+        int di = tag.getInt("dhcpIp");
+        dhcpIp = di >= 2 && di <= 254 ? di : 0;
+        int ni = tag.getInt("dnsIp");
+        dnsIp = ni >= 2 && ni <= 254 ? ni : 0;
         repeaters.clear();
         for (long r : tag.getLongArray("repeaters")) {
             if (repeaters.size() < 64) {

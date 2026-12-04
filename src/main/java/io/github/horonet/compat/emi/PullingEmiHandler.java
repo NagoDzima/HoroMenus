@@ -37,7 +37,7 @@ final class PullingEmiHandler<T extends AbstractContainerMenu> implements EmiRec
         if (!ClientPull.enabled()) {
             return base;
         }
-        List<ItemStack> pinned = ClientPull.pinnedStacks();
+        List<ItemStack> pinned = ClientPull.extraStacks(); // pinned chests + the network
         if (pinned.isEmpty()) {
             return base;
         }

@@ -32,11 +32,14 @@ public final class NetActions {
             if (devices.size() >= 512) {
                 break;
             }
-            devices.add(new RouterSyncPayload.Entry(d.pos, d.block, d.ip, d.host, d.include, d.terminal, d.storage));
+            String name = r.dnsName(d.ip);
+            devices.add(new RouterSyncPayload.Entry(d.pos, d.block, d.ip, name != null ? name : "", d.include,
+                    d.terminal, d.storage));
         }
         int side = 2 * Config.SERVER.routerRadius.get() + 1;
         return new RouterSyncPayload(r.getBlockPos(), r.isOwner(player), r.ssid(), r.subnet(), r.ownerName(),
-                r.isOpen(), r.hasDhcp(), r.hasDns(), r.repeaters().size(), side, allowed, devices);
+                r.isOpen(), r.hasDhcp(), r.hasDns(), r.repeaters().size(), side, allowed, devices,
+                r.dhcpIp(), r.dnsIp(), r.dhcpState(), r.dnsState());
     }
 
     private static final java.util.Map<java.util.UUID, Long> LAST = new java.util.HashMap<>();
@@ -78,17 +81,13 @@ public final class NetActions {
                     player.displayClientMessage(Component.translatable("horonet.net.ip_taken", r.address(a.value())), true);
                 }
             }
-            case RouterActionPayload.SET_HOST -> {
-                if (d != null && r.hasDns() && text.matches("[a-zA-Z0-9][a-zA-Z0-9-]{0,23}")) {
-                    for (RouterBlockEntity.Device o : r.devices()) {
-                        if (o != d && o.host.equalsIgnoreCase(text)) {
-                            player.displayClientMessage(Component.translatable("horonet.net.host_taken", text), true);
-                            return;
-                        }
-                    }
-                    r.setHost(d, text.toLowerCase());
+            case RouterActionPayload.SET_SUBNET -> {
+                if (!r.setSubnet(text)) {
+                    player.displayClientMessage(Component.translatable("horonet.net.subnet_bad"), true);
                 }
             }
+            case RouterActionPayload.SET_DHCP -> r.setDhcpIp(a.value());
+            case RouterActionPayload.SET_DNS -> r.setDnsIp(a.value());
             case RouterActionPayload.TOGGLE_TERMINAL -> {
                 if (d != null) {
                     r.toggleTerminal(d);

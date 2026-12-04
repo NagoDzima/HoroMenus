@@ -5,6 +5,7 @@
     "horonet:router",
     "horonet:repeater",
     "horonet:dhcp_server",
-    "horonet:dns_server"
+    "horonet:dns_server",
+    "horonet:scenario_controller"
   ]
 }

@@ -7,6 +7,24 @@ import net.minecraft.client.Minecraft;
 public final class ClientNet {
     private ClientNet() {}
 
+    public static void openService(io.github.horonet.network.ServiceSyncPayload payload) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof ServiceScreen open && open.pos().equals(payload.pos())) {
+            open.update(payload);
+            return;
+        }
+        mc.setScreen(new ServiceScreen(payload));
+    }
+
+    public static void openScenario(io.github.horonet.network.ScenarioPayloads.Sync payload) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof ScenarioScreen open && open.pos().equals(payload.pos())) {
+            open.update(payload);
+            return;
+        }
+        mc.setScreen(new ScenarioScreen(payload));
+    }
+
     public static void openRouter(RouterSyncPayload payload) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof RouterScreen open && open.router().equals(payload.router())) {

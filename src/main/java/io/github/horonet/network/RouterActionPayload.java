@@ -20,6 +20,9 @@ public record RouterActionPayload(BlockPos router, int action, long target, int 
     public static final int REMOVE_PLAYER = 6;
     public static final int SET_OPEN = 7;
     public static final int REFRESH = 8;
+    public static final int SET_SUBNET = 9;
+    public static final int SET_DHCP = 10;
+    public static final int SET_DNS = 11;
 
     public static final Type<RouterActionPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(HoroNet.MODID, "router_action"));

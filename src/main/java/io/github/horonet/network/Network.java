@@ -12,7 +12,7 @@ public final class Network {
     private Network() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("9");
+        PayloadRegistrar registrar = event.registrar("10");
 
         // Client handlers live in client-only classes; a lambda body is only linked when it
         // actually runs, which never happens on a dedicated server.
@@ -50,6 +50,22 @@ public final class Network {
                 (payload, context) -> io.github.horonet.client.NetworkView.handle(payload));
         registrar.playToClient(NetworkItemsPayload.TYPE, NetworkItemsPayload.STREAM_CODEC,
                 (payload, context) -> io.github.horonet.client.ClientPull.handleNetwork(payload));
+        registrar.playToClient(ServiceSyncPayload.TYPE, ServiceSyncPayload.STREAM_CODEC,
+                (payload, context) -> io.github.horonet.client.ClientNet.openService(payload));
+        registrar.playToServer(ServiceActionPayload.TYPE, ServiceActionPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        io.github.horonet.lan.NetServices.handle(player, payload);
+                    }
+                });
+        registrar.playToClient(ScenarioPayloads.Sync.TYPE, ScenarioPayloads.Sync.STREAM_CODEC,
+                (payload, context) -> io.github.horonet.client.ClientNet.openScenario(payload));
+        registrar.playToServer(ScenarioPayloads.Edit.TYPE, ScenarioPayloads.Edit.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        io.github.horonet.scenario.ScenarioActions.handle(player, payload);
+                    }
+                });
         registrar.playToServer(RouterActionPayload.TYPE, RouterActionPayload.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {

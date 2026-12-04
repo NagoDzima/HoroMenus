@@ -59,6 +59,17 @@ public class RouterScreen extends Screen {
     private final java.util.Map<Long, Float> boxAnim = new java.util.HashMap<>();
 
     @Nullable private EditBox ssidBox;
+    @Nullable private EditBox subnetBox;
+    @Nullable private EditBox dhcpBox;
+    @Nullable private EditBox dnsBox;
+
+    private static int num(@Nullable EditBox b) {
+        try {
+            return b == null || b.getValue().isEmpty() ? 0 : Integer.parseInt(b.getValue());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
     @Nullable private EditBox nameBox;
 
     public RouterScreen(RouterSyncPayload data, @Nullable Screen parent) {
@@ -115,6 +126,9 @@ public class RouterScreen extends Screen {
         editor = null;
         ssidBox = null;
         nameBox = null;
+        subnetBox = null;
+        dhcpBox = null;
+        dnsBox = null;
         int x = left + 8;
         for (Tab t : Tab.values()) {
             Button b = Button.builder(Component.translatable("horonet.router.tab." + t.name().toLowerCase()), btn -> {
@@ -154,6 +168,36 @@ public class RouterScreen extends Screen {
             add.active = owner;
             addRenderableWidget(add);
         } else if (tab == Tab.NETWORK) {
+            subnetBox = new EditBox(font, left + 110, top + 80, 80, 16, Component.empty());
+            subnetBox.setMaxLength(11);
+            subnetBox.setFilter(s -> s.matches("[0-9.]*"));
+            subnetBox.setValue(data.subnet());
+            subnetBox.setEditable(owner);
+            addRenderableWidget(subnetBox);
+            int pre = font.width(data.subnet() + ".");
+            dhcpBox = new EditBox(font, left + 110 + pre, top + 100, 30, 16, Component.empty());
+            dhcpBox.setMaxLength(3);
+            dhcpBox.setFilter(s -> s.matches("[0-9]{0,3}"));
+            dhcpBox.setValue(data.dhcpIp() > 0 ? String.valueOf(data.dhcpIp()) : "");
+            dhcpBox.setHint(Component.literal("2").withStyle(ChatFormatting.DARK_GRAY));
+            dhcpBox.setEditable(owner);
+            addRenderableWidget(dhcpBox);
+            dnsBox = new EditBox(font, left + 110 + pre, top + 120, 30, 16, Component.empty());
+            dnsBox.setMaxLength(3);
+            dnsBox.setFilter(s -> s.matches("[0-9]{0,3}"));
+            dnsBox.setValue(data.dnsIp() > 0 ? String.valueOf(data.dnsIp()) : "");
+            dnsBox.setHint(Component.literal("3").withStyle(ChatFormatting.DARK_GRAY));
+            dnsBox.setEditable(owner);
+            addRenderableWidget(dnsBox);
+            Button apply = Button.builder(Component.translatable("horonet.router.apply"), b -> {
+                if (!subnetBox.getValue().equals(data.subnet())) {
+                    send(RouterActionPayload.SET_SUBNET, 0, 0, subnetBox.getValue());
+                }
+                send(RouterActionPayload.SET_DHCP, 0, num(dhcpBox), "");
+                send(RouterActionPayload.SET_DNS, 0, num(dnsBox), "");
+            }).bounds(left + W - 98, top + 120, 90, 16).build();
+            apply.active = owner;
+            addRenderableWidget(apply);
             ssidBox = new EditBox(font, left + 10, top + 58, 180, 16, Component.translatable("horonet.router.ssid"));
             ssidBox.setMaxLength(24);
             ssidBox.setValue(data.ssid());
@@ -254,7 +298,7 @@ public class RouterScreen extends Screen {
             boolean editingIp = editor != null && editKind == 1 && editPos == e.pos().asLong();
             boolean editingName = editor != null && editKind == 2 && editPos == e.pos().asLong();
             boolean overIp = data.owner() && !editingIp && in(mx, my, left + COL_IP - 2, y, COL_NAME - COL_IP - 4, 16);
-            boolean overName = data.owner() && data.dns() && !editingName && in(mx, my, left + COL_NAME - 2, y, COL_TERM - COL_NAME - 6, 16);
+            boolean overName = false && !editingName && in(mx, my, left + COL_NAME - 2, y, COL_TERM - COL_NAME - 6, 16);
             if (overIp) {
                 g.renderOutline(left + COL_IP - 2, y, COL_NAME - COL_IP - 4, 16, 0xFFFFFFFF);
             }
@@ -267,8 +311,10 @@ public class RouterScreen extends Screen {
                 int color = !e.include() ? 0xFF909090 : e.ip() > 0 ? 0xFF2E7D32 : 0xFFB08000;
                 g.drawString(font, ip, left + COL_IP, y + 5, color, false);
             }
-            if (data.dns() && !editingName) {
-                g.drawString(font, font.plainSubstrByWidth(e.host(), COL_TERM - COL_NAME - 10), left + COL_NAME, y + 5, TEXT, false);
+            if (data.dns()) {
+                String nm = e.host().isEmpty() ? "—" : e.host();
+                g.drawString(font, font.plainSubstrByWidth(nm, COL_TERM - COL_NAME - 10), left + COL_NAME, y + 5,
+                        e.host().isEmpty() ? GREY : TEXT, false);
             }
             box(g, left + COL_TERM, y + 2, anim(e.pos().asLong() * 2, e.terminal()), 0xFF3F6FB5);
             box(g, left + COL_INCL, y + 2, anim(e.pos().asLong() * 2 + 1, e.include()), 0xFF2E7D32);
@@ -352,24 +398,29 @@ public class RouterScreen extends Screen {
 
     private void renderNetwork(GuiGraphics g) {
         g.drawString(font, Component.translatable("horonet.router.ssid"), left + 10, top + 46, GREY, false);
-        int y = top + 84;
+        g.drawString(font, Component.translatable("horonet.router.subnet"), left + 10, top + 84, GREY, false);
+        g.drawString(font, Component.translatable("horonet.router.dhcp_field"), left + 10, top + 104, GREY, false);
+        g.drawString(font, Component.translatable("horonet.router.dns_field"), left + 10, top + 124, GREY, false);
+        g.drawString(font, data.subnet() + ".", left + 110, top + 104, TEXT, false);
+        g.drawString(font, data.subnet() + ".", left + 110, top + 124, TEXT, false);
+        int y = top + 144;
         int withIp = 0;
         for (RouterSyncPayload.Entry e : data.devices()) {
             if (e.ip() > 0 && e.include()) {
                 withIp++;
             }
         }
-        line(g, y, Component.translatable("horonet.router.info.subnet", data.subnet() + ".x", data.subnet() + ".1"));
-        line(g, y + 14, Component.translatable("horonet.router.info.coverage", data.coverage(), data.repeaters()));
-        line(g, y + 28, Component.translatable(data.dhcp() ? "horonet.router.info.dhcp_on" : "horonet.router.info.dhcp_off"));
-        line(g, y + 42, Component.translatable(data.dns() ? "horonet.router.info.dns_on" : "horonet.router.info.dns_off"));
-        line(g, y + 56, Component.translatable("horonet.router.info.devices", data.devices().size(), withIp));
-        line(g, y + 76, Component.translatable("horonet.router.info.view_hint"));
+        line(g, y, Component.translatable("horonet.router.info.dhcp" + data.dhcpState(), data.subnet() + "." + data.dhcpIp()),
+                data.dhcpState() == 2 ? 0xFF2E7D32 : data.dhcpState() == 1 ? 0xFF8B3030 : GREY);
+        line(g, y + 12, Component.translatable("horonet.router.info.dns" + data.dnsState(), data.subnet() + "." + data.dnsIp()),
+                data.dnsState() == 2 ? 0xFF2E7D32 : data.dnsState() == 1 ? 0xFF8B3030 : GREY);
+        line(g, y + 24, Component.translatable("horonet.router.info.coverage", data.coverage(), data.repeaters()), TEXT);
+        line(g, y + 36, Component.translatable("horonet.router.info.devices", data.devices().size(), withIp), TEXT);
     }
 
-    private void line(GuiGraphics g, int y, Component c) {
+    private void line(GuiGraphics g, int y, Component c, int color) {
         if (y < top + height2 - 10) {
-            g.drawString(font, font.plainSubstrByWidth(c.getString(), W - 20), left + 10, y, TEXT, false);
+            g.drawString(font, font.plainSubstrByWidth(c.getString(), W - 20), left + 10, y, color, false);
         }
     }
 
@@ -404,10 +455,7 @@ public class RouterScreen extends Screen {
                     startEdit(1, pos, left + COL_IP - 2, y + 1, 60, e.ip() > 0 ? String.valueOf(e.ip()) : "");
                     return true;
                 }
-                if (data.dns() && in(mx, my, left + COL_NAME - 2, y, COL_TERM - COL_NAME - 6, 16)) {
-                    startEdit(2, pos, left + COL_NAME - 2, y + 1, COL_TERM - COL_NAME - 6, e.host());
-                    return true;
-                }
+
             }
         }
         if (tab == Tab.ACCESS && button == 0 && data.owner()) {

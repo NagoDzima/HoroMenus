@@ -208,3 +208,17 @@
   (згенеровані скриптом із базових кадрів); `NetBlock.animateTick` — частинки; RouterScreen — поява й анімовані
   перемикачі; ScreenHandler — підняття вкладок під курсором; ManagerScreen — «підскок» кнопок.
 
+
+## Стан на 0.12.0 (2026-12-04)
+- Причина «крафт з мережі не працює»: `PullingEmiHandler.getInventory` брав лише `pinnedStacks()`; тепер
+  `ClientPull.extraStacks()` (піни + підсумок мережі). Кнопка «прив'язати до E» для крафту не потрібна.
+- Справжнє налаштування: `RouterBlockEntity` має `subnet` (перевизначення), `dhcpIp`/`dnsIp`; `scan()` шукає сервер
+  відповідного типу з такою власною адресою в зоні (`service()`), DHCP має бути `enabled` і роздає з пулу
+  `poolStart..poolEnd`. Імена — записи DNS-сервера (`NetNodeBlockEntity.records`), `dnsName(ip)`.
+  Екран сервера `client/ServiceScreen` + `lan/NetServices` (`ServiceSyncPayload`/`ServiceActionPayload`).
+  RouterScreen: поля підмережа/DHCP/DNS + «Застосувати»; колонка імені лише для читання.
+- Пакет `scenario/`: `ScenarioBlock` (POWERED, джерело сигналу 15), `ScenarioBlockEntity` (до 8 `ScenarioData`,
+  тригери за фронтом, редстоун щотіку з ігноруванням власного сигналу, решта раз на 20 тіків; дії PULSE/ON/OFF/
+  MOVE (extract/insert з поверненням)/MESSAGE), `ScenarioActions` (редагує власник мережі, без мережі — хто поставив).
+  Пакети `ScenarioPayloads.Sync/Edit`, екран `client/ScenarioScreen`, розділ посібника `scenarios`.
+- Протокол `registrar("10")`. 0.12.0 у грі ще НЕ перевірена.

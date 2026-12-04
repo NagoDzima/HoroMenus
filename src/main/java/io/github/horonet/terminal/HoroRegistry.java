@@ -48,11 +48,15 @@ public final class HoroRegistry {
     public static final DeferredBlock<NetBlock> DNS_SERVER = BLOCKS.register("dns_server", () -> new NetBlock(machine(), NetIndex.Kind.DNS));
     public static final DeferredBlock<TerminalBlock> TERMINAL = BLOCKS.register("terminal", () -> new TerminalBlock(machine()));
 
+    public static final DeferredBlock<io.github.horonet.scenario.ScenarioBlock> SCENARIO = BLOCKS.register("scenario_controller",
+            () -> new io.github.horonet.scenario.ScenarioBlock(machine()));
+
     public static final DeferredItem<BlockItem> ROUTER_ITEM = ITEMS.registerSimpleBlockItem(ROUTER);
     public static final DeferredItem<BlockItem> REPEATER_ITEM = ITEMS.registerSimpleBlockItem(REPEATER);
     public static final DeferredItem<BlockItem> DHCP_ITEM = ITEMS.registerSimpleBlockItem(DHCP_SERVER);
     public static final DeferredItem<BlockItem> DNS_ITEM = ITEMS.registerSimpleBlockItem(DNS_SERVER);
     public static final DeferredItem<BlockItem> TERMINAL_ITEM = ITEMS.registerSimpleBlockItem(TERMINAL);
+    public static final DeferredItem<BlockItem> SCENARIO_ITEM = ITEMS.registerSimpleBlockItem(SCENARIO);
     public static final DeferredItem<ManualItem> MANUAL = ITEMS.registerItem("manual", ManualItem::new,
             new net.minecraft.world.item.Item.Properties().stacksTo(1));
 
@@ -69,6 +73,11 @@ public final class HoroRegistry {
             BLOCK_ENTITIES.register("terminal",
                     () -> BlockEntityType.Builder.of(TerminalBlockEntity::new, TERMINAL.get()).build(null));
 
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.horonet.scenario.ScenarioBlockEntity>> SCENARIO_BE =
+            BLOCK_ENTITIES.register("scenario_controller", () -> BlockEntityType.Builder.of(
+                    io.github.horonet.scenario.ScenarioBlockEntity::new, SCENARIO.get()).build(null));
+
     public static final DeferredHolder<MenuType<?>, MenuType<ManagerMenu>> MANAGER_MENU =
             MENUS.register("terminal", () -> IMenuTypeExtension.create(ManagerMenu::new));
 
@@ -78,7 +87,7 @@ public final class HoroRegistry {
                     .icon(() -> new ItemStack(ROUTER_ITEM.get()))
                     .displayItems((params, out) -> {
                         out.accept(MANUAL.get());
-                        for (DeferredItem<BlockItem> i : List.of(ROUTER_ITEM, REPEATER_ITEM, DHCP_ITEM, DNS_ITEM, TERMINAL_ITEM)) {
+                        for (DeferredItem<BlockItem> i : List.of(ROUTER_ITEM, REPEATER_ITEM, DHCP_ITEM, DNS_ITEM, TERMINAL_ITEM, SCENARIO_ITEM)) {
                             out.accept(i.get());
                         }
                     })

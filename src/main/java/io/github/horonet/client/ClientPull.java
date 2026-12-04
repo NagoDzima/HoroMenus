@@ -52,6 +52,18 @@ public final class ClientPull {
                 && (!ClientPins.PINS.isEmpty() || !NETWORK.isEmpty());
     }
 
+    /**
+     * Everything recipe fill may count on besides your inventory: pinned storages plus the network you stand in.
+     * EMI asks for this to decide whether "+" is available.
+     */
+    public static List<ItemStack> extraStacks() {
+        List<ItemStack> out = new ArrayList<>(pinnedStacks());
+        for (ItemStack s : NETWORK) {
+            out.add(s.copy());
+        }
+        return out;
+    }
+
     /** Items lying in pinned storages that the server may take (best guess from the last snapshots). */
     public static List<ItemStack> pinnedStacks() {
         List<ItemStack> out = new ArrayList<>();

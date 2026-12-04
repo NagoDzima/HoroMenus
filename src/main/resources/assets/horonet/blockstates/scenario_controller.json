@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "powered=false": {
+      "model": "horonet:block/scenario_controller"
+    },
+    "powered=true": {
+      "model": "horonet:block/scenario_controller_on"
+    }
+  }
+}

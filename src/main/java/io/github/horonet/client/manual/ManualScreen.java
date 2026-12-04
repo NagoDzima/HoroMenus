@@ -101,6 +101,8 @@ public class ManualScreen extends Screen {
         chapters.add(new Chapter("windows", new ItemStack(Items.CHEST), 0xFF5A5A8A, new String[] {"p1", "p2"}));
         chapters.add(new Chapter("faq", new ItemStack(Items.BOOK), 0xFF707070,
                 new String[] {"q1", "q2", "q3", "q4", "q5"}));
+        chapters.add(chapters.size() - 1, new Chapter("scenarios", new ItemStack(HoroRegistry.SCENARIO_ITEM.get()), 0xFFB07000,
+                new String[] {"p1", "p2", "p3", "p4", "recipe:scenario_controller"}));
     }
 
     // ------------------------------------------------------------------ layout

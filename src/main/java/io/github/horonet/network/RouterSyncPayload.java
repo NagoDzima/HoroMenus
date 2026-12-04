@@ -12,7 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 /** Server -> player: everything the router settings screen shows. */
 public record RouterSyncPayload(BlockPos router, boolean owner, String ssid, String subnet, String ownerName,
                                 boolean open, boolean dhcp, boolean dns, int repeaters, int coverage,
-                                List<String> allowed, List<Entry> devices) implements CustomPacketPayload {
+                                List<String> allowed, List<Entry> devices, int dhcpIp, int dnsIp, int dhcpState,
+                                int dnsState) implements CustomPacketPayload {
     /** One device row. */
     public record Entry(BlockPos pos, ResourceLocation block, int ip, String host, boolean include, boolean terminal,
                         boolean storage) {}
@@ -48,6 +49,10 @@ public record RouterSyncPayload(BlockPos router, boolean owner, String ssid, Str
             buf.writeBoolean(e.terminal());
             buf.writeBoolean(e.storage());
         }
+        buf.writeVarInt(dhcpIp);
+        buf.writeVarInt(dnsIp);
+        buf.writeVarInt(dhcpState);
+        buf.writeVarInt(dnsState);
     }
 
     private static RouterSyncPayload read(FriendlyByteBuf buf) {
@@ -73,7 +78,7 @@ public record RouterSyncPayload(BlockPos router, boolean owner, String ssid, Str
                     buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
         }
         return new RouterSyncPayload(router, owner, ssid, subnet, ownerName, open, dhcp, dns, repeaters, coverage,
-                allowed, devices);
+                allowed, devices, buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
     }
 
     @Override

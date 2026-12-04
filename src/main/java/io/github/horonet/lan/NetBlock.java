@@ -88,9 +88,11 @@ public class NetBlock extends Block implements EntityBlock {
             case REPEATER -> sp.displayClientMessage(Component.translatable(
                     router.repeaters().contains(pos) ? "horonet.net.repeater_on" : "horonet.net.repeater_off",
                     router.ssid()), true);
-            case DHCP -> sp.displayClientMessage(Component.translatable("horonet.net.dhcp_status",
-                    router.ssid(), countAddressed(router)), true);
-            case DNS -> sp.displayClientMessage(Component.translatable("horonet.net.dns_status", router.ssid()), true);
+            case DHCP, DNS -> {
+                if (level.getBlockEntity(pos) instanceof NetNodeBlockEntity node) {
+                    NetServices.open(sp, node, router);
+                }
+            }
         }
         return InteractionResult.CONSUME;
     }
