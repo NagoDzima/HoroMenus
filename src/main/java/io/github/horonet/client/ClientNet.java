@@ -1,0 +1,19 @@
+package io.github.horonet.client;
+
+import io.github.horonet.network.RouterSyncPayload;
+import net.minecraft.client.Minecraft;
+
+/** Opens (or refreshes) the router settings screen when the server sends its data. */
+public final class ClientNet {
+    private ClientNet() {}
+
+    public static void openRouter(RouterSyncPayload payload) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof RouterScreen open && open.router().equals(payload.router())) {
+            open.update(payload);
+            return;
+        }
+        // opened from a terminal: go back to it when the settings close
+        mc.setScreen(new RouterScreen(payload, mc.screen instanceof ManagerScreen ms ? ms : null));
+    }
+}

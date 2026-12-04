@@ -1,4 +1,4 @@
-# Holo Menus — передача контексту з чату claude.ai у Claude Code
+# HoroNet (раніше Holo Menus) — контекст для Claude Code
 
 Мод для NeoForge 1.21.1, який Дмитро пише для своєї збірки **OriTech Academy** (Prism Launcher). Він
 грає по LAN із другом **Vl_D**: Дмитро хостить, у друга піратський лаунчер, LAN відкривається через
@@ -26,8 +26,8 @@
 
 ## Збірка
 - Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
-  `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=holomenus`,
-  `mod_name=Holo Menus`, `mod_license=MIT`, `mod_version=0.9.0`, `mod_group_id=io.github.holomenus`.
+  `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=horonet`,
+  `mod_name=HoroNet`, `mod_license=MIT`, `mod_version=0.10.0`, `mod_group_id=io.github.horonet`.
 - `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
   залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
   `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
@@ -49,7 +49,7 @@
 - Ноутбук з RTX 3050 Ti.
 - У друга були дубльовані jar-файли architectury.
 
-## Архітектура (`src/main/java/io/github/holomenus`)
+## Архітектура (`src/main/java/io/github/horonet`; нижче частково описано стару 0.6–0.9, див. «Стан на 0.10.0»)
 - `HoloMenus` реєструє мережу та конфіги (клієнтський і серверний). `HoloMenusClient` додає
   ConfigurationScreen.
 - `Config`: Client — `enabled`, `arcRadius` 1.25, `maxArcDegrees` 100, `panelScale` 1/220,
@@ -177,4 +177,25 @@
 - Ресурси: `textures/block/window_manager_side/top.png`, blockstate/model, recipe, loot_table, mineable/pickaxe.
 - Рев'ю двох агентів (клієнт + сервер/дюпи) враховано. У грі 0.9.0 ще НЕ перевірена. Нічого не запушено
   (пуш у main одразу публікує на Modrinth).
+
+## Стан на 0.10.0 (2026-12-04) — HoroNet
+- **Перейменування:** мод = HoroNet, `mod_id=horonet`, пакет `io.github.horonet`, ресурси `assets/horonet`, `data/horonet`,
+  `horonet.mixins.json`, логотип `horonet_logo.png`. Аліаси реєстрів `holomenus:window_manager` → `horonet:terminal`
+  (блок, item, BE, menu) у `HoroRegistry.register`. Репозиторій GitHub: NagoDzima/HoroNet; Modrinth: проєкт 4go1vVyG
+  (назва HoroNet). Протокол мережі `registrar("9")`.
+- **Збірка:** Java більше не в PATH; збирати з `JAVA_HOME="C:\Program Files\Java\latest\jdk-21"`.
+- **Пакет `lan/` (мережа):** `NetIndex` (позиції маршрутизаторів/ретрансляторів/DHCP/DNS по вимірах, `covering()`),
+  `RouterBlockEntity` (власник, SSID, open/ACL, пристрої pos→Device{ip останній октет, host, include, terminal, storage,
+  side/rank}; `scan()` кожні 40 тіків: куб покриття ±routerRadius + ланцюжок ретрансляторів ±repeaterRadius, DHCP/DNS у
+  зоні, BE з `Capabilities.ItemHandler.BLOCK` у завантажених чанках; DHCP видає .10–.254; `revision` при зміні набору),
+  `NetNodeBlockEntity` (ретранслятор/DHCP/DNS), `NetBlock` (ПКМ: маршрутизатор → налаштування, інші → статус; присід → огляд),
+  `NetActions` (RouterActionPayload + перевірки, RouterSyncPayload), `NetView` (огляд мережі, NetworkViewPayload),
+  `NetPull` (джерела для крафту = storage-пристрої з IP, підсумок NetworkItemsPayload).
+- **Термінал** (`terminal/`): колишній Віконний менеджер. `ManagerMenu.open(player, terminalPos)` будує слоти з
+  `router.terminalDevices()`; розкладка зберігається в маршрутизаторі; кнопки меню: 0 прив'язати до E, 1 налаштування мережі.
+  Ручне під'єднання (`Linking`, `LinkSessionPayload`, `LinkHighlight`) видалено.
+- **Клієнт:** `RouterScreen` (вкладки Пристрої/Доступ/Мережа), `ClientNet`, `NetworkView` (контури), `ClientPull` бере
+  також підсумок мережі. `MenuTracker.onPull` після пінів викликає `pullFromNetwork`.
+- **Конфіг сервера `network`:** routerRadius 12, repeaterRadius 10, maxRepeaters 8, maxDevices 128, terminalMaxDevices 16,
+  openRange 32; `pins.vanillaPinsOnly`.
 

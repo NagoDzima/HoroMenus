@@ -74,7 +74,7 @@ jobs:
           # 2) extra safety when Modrinth lets us see the project (a private project may answer 404)
           code=$(curl -s -o versions.json -w '%{http_code}' \
             -H "Authorization: $MODRINTH_TOKEN" \
-            -H "User-Agent: holomenus-ci (github actions)" \
+            -H "User-Agent: horonet-ci (github actions)" \
             "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT}/version")
           if [ "$code" != "200" ]; then
             echo "::warning::Modrinth answered $code for the version list (private project or token without read scope)."
@@ -105,7 +105,7 @@ jobs:
           chmod +x gradlew
           ./gradlew clean build
           # the MDK example mod must never ship (it crashes the game)
-          if unzip -l "build/libs/holomenus-${{ steps.meta.outputs.version }}.jar" | grep -q 'com/example'; then
+          if unzip -l "build/libs/horonet-${{ steps.meta.outputs.version }}.jar" | grep -q 'com/example'; then
             echo "::error::The jar contains the MDK example mod (com/example)."
             exit 1
           fi
@@ -115,12 +115,12 @@ jobs:
         run: |
           # the "### <version>" section of README.md, up to the next heading
           awk -v v="### ${{ steps.meta.outputs.version }}" '
-            $0 == v { on = 1; next }
+            ($0 == v || index($0, v " ") == 1) { on = 1; next }
             on && /^##/ { exit }
             on { print }
           ' README.md > CHANGELOG_SECTION.md
           if [ ! -s CHANGELOG_SECTION.md ]; then
-            echo "Holo Menus ${{ steps.meta.outputs.version }}" > CHANGELOG_SECTION.md
+            echo "HoroNet ${{ steps.meta.outputs.version }}" > CHANGELOG_SECTION.md
           fi
           cat CHANGELOG_SECTION.md
 
@@ -130,8 +130,8 @@ jobs:
         with:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: build/libs/holomenus-${{ steps.meta.outputs.version }}.jar
-          name: Holo Menus ${{ steps.meta.outputs.version }}
+          files: build/libs/horonet-${{ steps.meta.outputs.version }}.jar
+          name: HoroNet ${{ steps.meta.outputs.version }}
           version: ${{ steps.meta.outputs.version }}
           version-type: ${{ steps.meta.outputs.type }}
           changelog-file: CHANGELOG_SECTION.md

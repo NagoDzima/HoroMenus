@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "holomenus:window_manager"
+    "horonet:terminal",
+    "horonet:router",
+    "horonet:repeater",
+    "horonet:dhcp_server",
+    "horonet:dns_server"
   ]
 }
