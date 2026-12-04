@@ -53,6 +53,8 @@ public final class HoroRegistry {
     public static final DeferredItem<BlockItem> DHCP_ITEM = ITEMS.registerSimpleBlockItem(DHCP_SERVER);
     public static final DeferredItem<BlockItem> DNS_ITEM = ITEMS.registerSimpleBlockItem(DNS_SERVER);
     public static final DeferredItem<BlockItem> TERMINAL_ITEM = ITEMS.registerSimpleBlockItem(TERMINAL);
+    public static final DeferredItem<ManualItem> MANUAL = ITEMS.registerItem("manual", ManualItem::new,
+            new net.minecraft.world.item.Item.Properties().stacksTo(1));
 
     @SuppressWarnings("DataFlowIssue") // the data fixer type is unused for mod block entities
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RouterBlockEntity>> ROUTER_BE =
@@ -75,6 +77,7 @@ public final class HoroRegistry {
                     .title(Component.translatable("itemGroup.horonet"))
                     .icon(() -> new ItemStack(ROUTER_ITEM.get()))
                     .displayItems((params, out) -> {
+                        out.accept(MANUAL.get());
                         for (DeferredItem<BlockItem> i : List.of(ROUTER_ITEM, REPEATER_ITEM, DHCP_ITEM, DNS_ITEM, TERMINAL_ITEM)) {
                             out.accept(i.get());
                         }

@@ -8,6 +8,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -95,6 +96,15 @@ public final class Binding {
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             sync(player);
+            // new players get the guide book once
+            CompoundTag data = player.getPersistentData();
+            if (!data.getBoolean("horonet_manual_given")) {
+                data.putBoolean("horonet_manual_given", true);
+                ItemStack book = new ItemStack(HoroRegistry.MANUAL.get());
+                if (!player.getInventory().add(book)) {
+                    player.drop(book, false);
+                }
+            }
         }
     }
 
@@ -108,6 +118,9 @@ public final class Binding {
         CompoundTag old = event.getOriginal().getPersistentData();
         if (old.contains(KEY)) {
             event.getEntity().getPersistentData().put(KEY, old.getCompound(KEY).copy());
+        }
+        if (old.getBoolean("horonet_manual_given")) {
+            event.getEntity().getPersistentData().putBoolean("horonet_manual_given", true);
         }
     }
 }

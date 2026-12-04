@@ -27,7 +27,7 @@
 ## Збірка
 - Шаблон: офіційний MDK NeoForge `MDK-1.21.1-ModDevGradle`. Папку `src` цього проєкту кладуть замість
   `src` шаблону. `gradle.properties`: `neo_version=21.1.218`, `mod_id=horonet`,
-  `mod_name=HoroNet`, `mod_license=MIT`, `mod_version=0.10.0`, `mod_group_id=io.github.horonet`.
+  `mod_name=HoroNet`, `mod_license=MIT`, `mod_version=0.11.0`, `mod_group_id=io.github.horonet`.
 - `build.gradle`: репозиторії `https://maven.blamejared.com/` і `https://maven.terraformersmc.com/`;
   залежності `compileOnly "mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247"` і
   `compileOnly "dev.emi:emi-neoforge:1.1.22+1.21.1:api"`.
@@ -198,4 +198,13 @@
   також підсумок мережі. `MenuTracker.onPull` після пінів викликає `pullFromNetwork`.
 - **Конфіг сервера `network`:** routerRadius 12, repeaterRadius 10, maxRepeaters 8, maxDevices 128, terminalMaxDevices 16,
   openRange 32; `pins.vanillaPinsOnly`.
+
+## Стан на 0.11.0 (2026-12-04)
+- Посібник: `terminal/ManualItem` (item `horonet:manual`, рецепт книга + мідь, видається при першому вході —
+  прапорець `horonet_manual_given` у persistent data), `client/manual/ManualScreen` (розворот книги, розділи з токенів:
+  pN абзац, sN крок, cov/cov2 схема, legend, recipe:id; текст сам розкладається по сторінках), `ManualOpener`.
+  Тексти: ключі `horonet.manual.<розділ>.<токен>` в uk_ua/en_us. Кнопка «?» в RouterScreen → розділ router.
+- Анімації: анімовані текстури (`*.png.mcmeta`) router_side, dhcp_server_side, dns_server_side, repeater_side
+  (згенеровані скриптом із базових кадрів); `NetBlock.animateTick` — частинки; RouterScreen — поява й анімовані
+  перемикачі; ScreenHandler — підняття вкладок під курсором; ManagerScreen — «підскок» кнопок.
 

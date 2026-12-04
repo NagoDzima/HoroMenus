@@ -54,6 +54,10 @@ public class RouterScreen extends Screen {
     private long editPos;
     private String editStart = "";
 
+    private long openedAt = System.currentTimeMillis();
+    /** Animated fill of each toggle box (0 off .. 1 on). */
+    private final java.util.Map<Long, Float> boxAnim = new java.util.HashMap<>();
+
     @Nullable private EditBox ssidBox;
     @Nullable private EditBox nameBox;
 
@@ -123,6 +127,11 @@ public class RouterScreen extends Screen {
             addRenderableWidget(b);
             x += 95;
         }
+        addRenderableWidget(Button.builder(Component.literal("?"),
+                        b -> io.github.horonet.client.manual.ManualOpener.open("router"))
+                .bounds(left + W - 22, top + 3, 16, 14)
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("horonet.router.manual")))
+                .build());
         boolean owner = data.owner();
         if (tab == Tab.ACCESS) {
             Button mode = Button.builder(Component.translatable(data.open() ? "horonet.router.mode.public"
@@ -171,6 +180,19 @@ public class RouterScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
+        // the window grows in a little when it opens
+        float t = Math.min(1f, (System.currentTimeMillis() - openedAt) / 160f);
+        float e = 1f - (1f - t) * (1f - t);
+        float s = 0.95f + 0.05f * e;
+        g.pose().pushPose();
+        g.pose().translate(width / 2f, height / 2f, 0);
+        g.pose().scale(s, s, 1f);
+        g.pose().translate(-width / 2f, -height / 2f, 0);
+        renderScaled(g, mx, my, partial);
+        g.pose().popPose();
+    }
+
+    private void renderScaled(GuiGraphics g, int mx, int my, float partial) {
         super.render(g, mx, my, partial);
         g.drawString(font, font.plainSubstrByWidth(data.ssid(), W - 16), left + 8, top + 6, TEXT, false);
         switch (tab) {
@@ -248,8 +270,8 @@ public class RouterScreen extends Screen {
             if (data.dns() && !editingName) {
                 g.drawString(font, font.plainSubstrByWidth(e.host(), COL_TERM - COL_NAME - 10), left + COL_NAME, y + 5, TEXT, false);
             }
-            box(g, left + COL_TERM, y + 2, e.terminal(), 0xFF3F6FB5);
-            box(g, left + COL_INCL, y + 2, e.include(), 0xFF2E7D32);
+            box(g, left + COL_TERM, y + 2, anim(e.pos().asLong() * 2, e.terminal()), 0xFF3F6FB5);
+            box(g, left + COL_INCL, y + 2, anim(e.pos().asLong() * 2 + 1, e.include()), 0xFF2E7D32);
             if (in(mx, my, left + 6, y, 20, 16)) {
                 tip = BuiltInRegistries.BLOCK.get(e.block()).getName().copy()
                         .append(Component.literal("  " + e.pos().toShortString()).withStyle(ChatFormatting.GRAY));
@@ -282,11 +304,26 @@ public class RouterScreen extends Screen {
         return mx >= x && my >= y && mx < x + w && my < y + h;
     }
 
-    private void box(GuiGraphics g, int x, int y, boolean on, int color) {
+    /** Eases a toggle's fill towards its state, frame by frame. */
+    private float anim(long key, boolean on) {
+        float target = on ? 1f : 0f;
+        float v = boxAnim.getOrDefault(key, target);
+        v += (target - v) * 0.25f;
+        if (Math.abs(target - v) < 0.02f) {
+            v = target;
+        }
+        boxAnim.put(key, v);
+        return v;
+    }
+
+    private void box(GuiGraphics g, int x, int y, float on, int color) {
         g.fill(x, y, x + 12, y + 12, 0xFF373737);
-        g.fill(x + 1, y + 1, x + 11, y + 11, on ? color : 0xFF8B8B8B);
-        if (on) {
-            g.fill(x + 3, y + 3, x + 9, y + 9, 0xFFFFFFFF);
+        g.fill(x + 1, y + 1, x + 11, y + 11, 0xFF8B8B8B);
+        if (on > 0f) {
+            int a = (int) (on * 255) << 24;
+            g.fill(x + 1, y + 1, x + 11, y + 11, a | (color & 0xFFFFFF));
+            int r = Math.round(3 * on);
+            g.fill(x + 6 - r, y + 6 - r, x + 6 + r, y + 6 + r, a | 0xFFFFFF);
         }
     }
 

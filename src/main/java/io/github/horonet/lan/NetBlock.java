@@ -95,6 +95,35 @@ public class NetBlock extends Block implements EntityBlock {
         return InteractionResult.CONSUME;
     }
 
+    /** Small signs of life: now and then a coloured spark rises from the antennas / the case. */
+    @Override
+    public void animateTick(BlockState state, Level level, BlockPos pos, net.minecraft.util.RandomSource r) {
+        if (r.nextInt(kind == NetIndex.Kind.ROUTER ? 5 : 9) != 0) {
+            return;
+        }
+        float[] c = switch (kind) {
+            case ROUTER -> new float[] {0.35f, 0.85f, 1f};
+            case REPEATER -> new float[] {0.8f, 0.55f, 1f};
+            case DHCP -> new float[] {0.4f, 1f, 0.45f};
+            case DNS -> new float[] {0.45f, 0.7f, 1f};
+        };
+        double x;
+        double z;
+        if (kind == NetIndex.Kind.ROUTER) { // one of the two antennas
+            x = pos.getX() + (r.nextBoolean() ? 0.25 : 0.75);
+            z = pos.getZ() + 0.25;
+        } else {
+            x = pos.getX() + 0.2 + r.nextDouble() * 0.6;
+            z = pos.getZ() + 0.2 + r.nextDouble() * 0.6;
+        }
+        level.addParticle(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(c[0], c[1], c[2]), 0.55f),
+                x, pos.getY() + 1.02, z, 0, 0.02, 0);
+        if (kind == NetIndex.Kind.ROUTER && r.nextInt(4) == 0) {
+            level.addParticle(net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK, x, pos.getY() + 1.1, z,
+                    0, 0.04, 0);
+        }
+    }
+
     private static int countAddressed(RouterBlockEntity r) {
         int n = 0;
         for (RouterBlockEntity.Device d : r.devices()) {

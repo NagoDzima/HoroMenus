@@ -381,7 +381,7 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
         g.fill(b[0] - 1, b[1] - 1, b[0] + b[2] + 1, b[1] + b[3] + 1, hover ? 0xFFFFFFFF : 0xFF555555);
         g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], 0xFF8B8B8B);
         g.pose().pushPose();
-        g.pose().translate(b[0] - 2, b[1] - 2, 0f);
+        g.pose().translate(b[0] - 2, b[1] - 2 + hop(hover), 0f);
         g.renderItem(new ItemStack(Items.COMPARATOR), 0, 0);
         g.pose().popPose();
         if (hover && !dragging) {
@@ -397,6 +397,11 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
         return new int[] {m[0] + m[2] - 18, m[1] + 3, 12, 12}; // in the title bar, top right
     }
 
+    /** A small hop for a hovered button. */
+    private static int hop(boolean hover) {
+        return hover ? -1 - (int) Math.round(Math.abs(Math.sin(System.currentTimeMillis() / 180.0))) : 0;
+    }
+
     private void drawBindButton(GuiGraphics g, int mx, int my) {
         int[] b = bindButton();
         boolean bound = ClientBinding.isBound(menu.managerPos);
@@ -404,8 +409,7 @@ public class ManagerScreen extends AbstractContainerScreen<ManagerMenu> {
         g.fill(b[0] - 1, b[1] - 1, b[0] + b[2] + 1, b[1] + b[3] + 1, hover ? 0xFFFFFFFF : 0xFF555555);
         g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], bound ? 0xFF7A5A20 : 0xFF8B8B8B);
         g.pose().pushPose();
-        g.pose().translate(b[0] - 2, b[1] - 2, 0f);
-        g.pose().scale(1f, 1f, 1f);
+        g.pose().translate(b[0] - 2, b[1] - 2 + hop(hover), 0f);
         g.renderItem(new ItemStack(bound ? Items.ENDER_EYE : Items.ENDER_PEARL), 0, 0);
         g.pose().popPose();
         if (hover && !dragging) {

@@ -553,7 +553,7 @@ public final class ScreenHandler {
             g.fill(x + w - 3, y + 3, x + w - 1, bottom - 3, shadow);
             g.renderItem(ClientPins.icon(t.pinId()), x + 4, y + 3);
         } else {
-            int y = t.y() + 3;
+            int y = t.y() + (hover ? 1 : 3); // lifts a little under the mouse
             int bottom = t.y() + WindowLayout.TAB_H + 2; // tucked behind the window
             int bg = hover ? 0xFFB4B4B4 : 0xFF9C9C9C;
             g.fill(x + 2, y, x + w - 2, y + 1, black);
